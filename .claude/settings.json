@@ -1,0 +1,7 @@
+{
+  "enabledPlugins": {
+    "playwright@claude-plugins-official": true,
+    "chrome-devtools-mcp@claude-plugins-official": true,
+    "modern-web-guidance@claude-plugins-official": true
+  }
+}
