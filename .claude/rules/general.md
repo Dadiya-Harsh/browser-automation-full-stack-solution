@@ -4,7 +4,7 @@
 - Python: `snake_case` functions and variables, `PascalCase` classes, `UPPER_SNAKE` constants.
 - TypeScript: `camelCase` variables and functions, `PascalCase` components, types and interfaces, `UPPER_SNAKE` constants.
 - Files: Python `snake_case.py`; React components `PascalCase.tsx`; other TS `camelCase.ts` or `kebab-case.ts`, matching what's already in that folder.
-- JSON over the API is `snake_case` everywhere, matching `API.md`. Convert at the API client edge, not inside components.
+- JSON over the API is `snake_case` everywhere, matching `docs/API.md`. Convert at the API client edge, not inside components.
 
 ## Code
 - Small functions that do one thing. If a function needs a comment to explain what each part does, split it.

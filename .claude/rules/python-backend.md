@@ -14,14 +14,14 @@ paths:
 ## Structure
 - Layers: `api` (routers) → `services` (business logic) → `models` (DB). Routers stay thin: parse input, call a service, return a schema.
 - No DB queries or AI calls inside routers.
-- One router per resource in `app/api/`, mounted under `/api`. Paths, methods and fields must match `API.md`.
+- One router per resource in `app/api/`, mounted under `/api`. Paths, methods and fields must match `docs/API.md`.
 - Shared dependencies (`get_db`, `get_current_user`, `get_extension_token`) live in `app/api/deps.py`.
 
 ## FastAPI
 - Every endpoint declares `response_model` and an explicit `status_code`.
 - Request and response bodies are Pydantic models in `app/schemas/`. Never return ORM objects or raw dicts.
 - Separate schemas for create / update / read (`WorkflowCreate`, `WorkflowUpdate`, `WorkflowRead`). Update schemas have all fields optional.
-- Errors: raise `AppError(code, message, status, details)` from `app/core/errors.py`. One exception handler turns it into the `API.md` error shape. Don't raise bare `HTTPException` with ad-hoc bodies.
+- Errors: raise `AppError(code, message, status, details)` from `app/core/errors.py`. One exception handler turns it into the `docs/API.md` error shape. Don't raise bare `HTTPException` with ad-hoc bodies.
 - Pagination through one shared helper returning `{items, page, page_size, total}`.
 - Long work (extraction, runs) is queued and returns `202`; never block a request on Playwright or a slow AI call.
 

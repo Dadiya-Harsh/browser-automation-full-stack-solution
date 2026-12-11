@@ -19,9 +19,9 @@ The first word is the feature name (kebab-case). Anything after it describes the
    Add to `.worktrees/<name>/.env`: `COMPOSE_PROJECT_NAME=bafs-<name>`, and `FRONTEND_PORT` / `PORTAL_PORT` set to the next free pair after 8080 / 8090 (check other worktrees' `.env` files). If `.env` doesn't exist in main, tell me and continue.
 4. Write a short plan for the feature:
    - Goal in one sentence.
-   - Which parts of `API.md` / `ARCHITECTURE.md` / the build plan it touches (read only those parts).
+   - Which parts of `docs/API.md` / `ARCHITECTURE.md` / the build plan it touches (read only those parts).
    - Files to create or change.
    - Checklist of steps, each small enough to test.
    - Tests that prove it works.
-   - Anything that needs my decision (schema change, API.md change, new dependency, new extension permission).
+   - Anything that needs my decision (schema change, docs/API.md change, new dependency, new extension permission).
 5. Stop. Show me the plan and tell me to open a new Claude session in `.worktrees/<name>` to build it. Don't write feature code in this session.

@@ -7,7 +7,7 @@ paths:
 
 ## TypeScript
 - `strict: true`, plus `noUncheckedIndexedAccess`. No `any`; use `unknown` and narrow. No `@ts-ignore` without a comment explaining why.
-- Types for API data live in `src/api/types.ts` and match `API.md` field names (snake_case).
+- Types for API data live in `src/api/types.ts` and match `docs/API.md` field names (snake_case).
 - `type` for unions and data shapes; `interface` only for component props when extending.
 
 ## React
@@ -20,7 +20,7 @@ paths:
 
 ## Data fetching
 - TanStack Query for all server state. Query keys from one `queryKeys` helper.
-- One typed API client (`src/api/client.ts`) using `fetch`, `credentials: 'include'`, base URL from env. It throws a typed `ApiError` built from the `API.md` error shape.
+- One typed API client (`src/api/client.ts`) using `fetch`, `credentials: 'include'`, base URL from env. It throws a typed `ApiError` built from the `docs/API.md` error shape.
 - One hook per resource (`useWorkflows`, `useRun(id)`, `useCreateToken`). Components never call `fetch` directly.
 - Poll running runs with `refetchInterval` (2s) only while status is `queued`, `running` or `paused`.
 - Invalidate related queries after mutations; show a toast on success and on error.

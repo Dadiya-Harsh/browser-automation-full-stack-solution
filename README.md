@@ -30,7 +30,7 @@ Built for the MokshTech Full Stack AI Developer assessment (Assignment 04).
 | `postgres` | PostgreSQL 16 | internal only |
 | `mock-portal` | Test SPA with v1 / v2 layouts for the self-healing demo | `localhost:8090` |
 
-Details: [`ARCHITECTURE.md`](./ARCHITECTURE.md) · API contract: [`API.md`](./API.md)
+Details: [`ARCHITECTURE.md`](./ARCHITECTURE.md) · API contract: [`docs/API.md`](./docs/API.md)
 
 ## Tech stack
 
@@ -93,10 +93,21 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `GEMINI_MODEL` | yes | set from Gemini's model list | |
 | `FERNET_KEY` | yes | see above | Never commit this |
 | `JWT_SECRET` | yes | see above | Dashboard sessions |
-| `POSTGRES_USER` | yes | `autofill` | |
-| `POSTGRES_PASSWORD` | yes | `change-me` | |
-| `POSTGRES_DB` | yes | `autofill` | |
-| `BROWSER_DRIVER` | no | `chromium` | `chromium` (default) or `obscura` |
+| `DB_DRIVER` | yes | `postgresql+asyncpg` | SQLAlchemy driver name |
+| `DB_HOST` | yes | `postgres` | Compose service name |
+| `DB_PORT` | yes | `5432` | Port Postgres listens on inside Docker. Not published to your machine |
+| `DB_USER` | yes | `autofill` | |
+| `DB_PASSWORD` | yes | `change-me` | Any characters work: the URL is built in code, not as a string. Wrap it in single quotes in `.env` if it contains `$` or `#` |
+| `DB_NAME` | yes | `autofill` | |
+| `BACKEND_PORT` | yes | `8000` | Backend port inside Docker. Not published |
+| `FRONTEND_PORT` | no | `8080` | Dashboard port on your machine |
+| `PORTAL_PORT` | no | `8090` | Mock portal port on your machine |
+| `LOG_LEVEL` | no | `INFO` | Backend and worker log level |
+| `POSTGRES_VERSION` | yes | `16.16` | Postgres image tag |
+| `PLAYWRIGHT_VERSION` | yes | `1.66.0` | Playwright image tag. Must match the `playwright` pin in `backend/pyproject.toml` once it is added |
+| `UV_VERSION` | yes | `0.13.14` | `uv` image tag used to install backend dependencies |
+| `NODE_VERSION` | yes | `24.24.0` | Node image tag for the frontend and mock-portal builds |
+| `NGINX_VERSION` | yes | `1.30.9` | nginx image tag (frontend and mock-portal) |
 | `WORKER_CONCURRENCY` | no | `2` | Parallel runs per worker |
 | `PUBLIC_URL` | no | `http://localhost:8080` | Used in extension connect links |
 
@@ -107,15 +118,13 @@ Chrome doesn't let websites install extensions, so it's loaded manually:
 1. In the dashboard, go to **Extension** → **Download extension** and unzip it.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and pick the unzipped folder.
-4. Click the extension icon → **Settings** → enter your backend URL (`http://localhost:8080`) → **Connect**.
-5. Approve the connection in the dashboard tab that opens. The extension shows "Connected as …".
-
-Prefer copy-paste? Create a token under **Extension → API tokens** and paste it into the extension settings instead.
+4. In the dashboard, go to **Extension → API tokens → Create token** and copy it (it's shown once).
+5. Click the extension icon → **Settings** → enter your backend URL (`http://localhost:8080`) and paste the token → **Save**. The extension shows "Connected as …".
 
 ### Using it
 
 1. Open any web form (try `http://localhost:8090`).
-2. Click the extension icon to open the side panel and pick a profile.
+2. Click the extension icon to open the side panel and pick a saved profile or an uploaded document.
 3. Click **Scan this page**, review and edit the values, then click **Fill**.
 4. Check the form and click the page's own Submit button.
 
@@ -125,7 +134,10 @@ Prefer copy-paste? Create a token under **Extension → API tokens** and paste i
 2. Switch the mock portal to its new layout: open `http://localhost:8090/admin` and select **v2** (renamed ids, new button text, a surprise modal).
 3. Run the workflow again. Broken steps show as **healed** in the run timeline, with old vs new selector, the AI's reason and screenshots.
 4. Run it a third time. It passes with **no AI calls**, because the fixed selectors were saved.
-5. In the admin panel, enable **remove submit button**. Run again. The run pauses, open the live view, click **Take over**, finish the step by hand, then **Resume**.
+5. In the admin panel, enable **tricky popup**. Run again. The popup blocks a step, the simple close fails, the AI finds the right button, and the heal is saved. Run once more: the popup closes with no AI call.
+6. Enable **injection text**. Run again. The hidden "ignore your instructions" text on the page doesn't change what the AI picks, and no credential goes into the wrong field.
+7. Enable **remove submit button**. Run again. The run pauses, open the live view, click **Take over**, finish the step by hand, then **Resume**.
+8. Start two workflows at the same time with different logins. Each run keeps its own session: neither sees the other's cookies.
 
 ## Project structure
 
@@ -134,7 +146,7 @@ Prefer copy-paste? Create a token under **Extension → API tokens** and paste i
 ├── docker-compose.yml
 ├── docker-compose.prod.yml   # production overrides (Traefik, no dev ports)
 ├── .env.example
-├── API.md                    # endpoint contracts
+├── docs/                     # API.md (endpoint contracts), plans, design
 ├── ARCHITECTURE.md           # design and trade-offs
 ├── backend/                  # FastAPI app + worker (same image)
 │   ├── alembic/
@@ -168,6 +180,32 @@ cd extension && npm test
 
 # rebuild the extension
 cd extension && npm install && npm run build
+```
+
+### Backend tools outside Docker (optional)
+
+Docker runs everything, so you only need this to run ruff, mypy or pytest on your own machine. Python 3.12 or newer.
+The config tests run anywhere. The health tests need Postgres, which is not published, so run those with `docker compose exec backend pytest`.
+
+```bash
+cd backend
+
+# with uv (installs exactly what backend/uv.lock says)
+uv sync
+uv run ruff check . && uv run mypy app && uv run pytest tests/test_config.py
+
+# without uv (pinned in backend/requirements-dev.txt)
+python -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt     # Windows: .venv\Scripts\pip
+.venv/bin/python -m pytest tests/test_config.py
+```
+
+`requirements.txt` and `requirements-dev.txt` are generated from `uv.lock`. After changing dependencies in `pyproject.toml`, regenerate them with:
+
+```bash
+uv lock
+uv export --frozen --no-hashes --no-emit-project --no-dev -o requirements.txt
+uv export --frozen --no-hashes --no-emit-project -o requirements-dev.txt
 ```
 
 ## Deployment
@@ -223,4 +261,4 @@ Only public automation sandboxes and the local mock portal are used:
 
 ## License
 
-MIT
+Licensed under the [Apache License 2.0](./LICENSE).
