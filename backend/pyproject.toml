@@ -1,0 +1,44 @@
+[project]
+name = "autofill-agent-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+# Pinned. Phase 4 adds `playwright==<PLAYWRIGHT_VERSION from .env>`: the pip package must match the image tag.
+dependencies = [
+    "fastapi==0.167.0",
+    "uvicorn[standard]==0.56.0",
+    "pydantic-settings==2.16.4",
+    "sqlalchemy[asyncio]==2.0.59",
+    "asyncpg==0.32.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.7",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "httpx==0.29.0",
+]
+
+[tool.uv]
+# An application, not a library: install the dependencies only, never build the project.
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [".worktrees"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+exclude = ['(^|/)\.worktrees/']
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".worktrees", ".git", "node_modules"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
