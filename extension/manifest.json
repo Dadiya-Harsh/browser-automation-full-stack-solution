@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "AutoFill Agent",
+  "version": "0.1.0",
+  "description": "Fills web forms from your saved AutoFill Agent profiles after you review the values.",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "options_page": "src/options/options.html",
+  "action": {
+    "default_title": "AutoFill Agent"
+  }
+}
