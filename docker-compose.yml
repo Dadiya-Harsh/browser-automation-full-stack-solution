@@ -9,6 +9,10 @@ x-backend-env: &backend-env
   DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
   DB_NAME: ${DB_NAME:?set DB_NAME in .env}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  SEED_DEMO_USER: ${SEED_DEMO_USER:-false}
 
 services:
   postgres:
@@ -37,15 +41,11 @@ services:
         UV_VERSION: ${UV_VERSION:?set UV_VERSION in .env}
     image: autofill-agent-backend:dev
     restart: unless-stopped
+    # Only backend migrates (worker waits for it), so two containers never race on the schema.
     command:
-      - python
-      - -m
-      - uvicorn
-      - app.main:app
-      - --host
-      - 0.0.0.0
-      - --port
-      - ${BACKEND_PORT:?set BACKEND_PORT in .env}
+      - sh
+      - -c
+      - alembic upgrade head && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${BACKEND_PORT:?set BACKEND_PORT in .env}
     environment: *backend-env
     volumes:
       - ./backend:/app
@@ -77,7 +77,7 @@ services:
       - ./backend:/app
       - artifacts:/data/artifacts
     depends_on:
-      postgres:
+      backend:
         condition: service_healthy
 
   frontend:

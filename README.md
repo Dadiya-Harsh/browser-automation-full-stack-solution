@@ -69,7 +69,7 @@ Then open:
 | API docs (Swagger) | http://localhost:8080/api/docs |
 | Mock portal | http://localhost:8090 |
 
-On first start the backend runs migrations and creates a demo account, demo profile, demo credential and sample workflows.
+On every start the backend applies database migrations. When `SEED_DEMO_USER=true` (the `.env.example` default) it also creates the demo account if it is missing. The sample workflows arrive with the Phase 4 and 9 features.
 
 **Demo login:** `demo@autofill.local` / `demo1234`
 
@@ -102,14 +102,17 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `BACKEND_PORT` | yes | `8000` | Backend port inside Docker. Not published |
 | `FRONTEND_PORT` | no | `8080` | Dashboard port on your machine |
 | `PORTAL_PORT` | no | `8090` | Mock portal port on your machine |
+| `JWT_EXPIRE_MINUTES` | no | `720` | Dashboard session lifetime (cookie and token) |
+| `COOKIE_SECURE` | no | `false` | Set `true` behind HTTPS so the session cookie is never sent over http |
+| `SEED_DEMO_USER` | no | `true` | Creates the public demo admin (`demo@autofill.local`) on start. `.env.example` turns it on for local use; the default is off, so keep it off on any public deployment |
 | `LOG_LEVEL` | no | `INFO` | Backend and worker log level |
 | `POSTGRES_VERSION` | yes | `16.16` | Postgres image tag |
 | `PLAYWRIGHT_VERSION` | yes | `1.66.0` | Playwright image tag. Must match the `playwright` pin in `backend/pyproject.toml` once it is added |
 | `UV_VERSION` | yes | `0.13.14` | `uv` image tag used to install backend dependencies |
 | `NODE_VERSION` | yes | `24.24.0` | Node image tag for the frontend and mock-portal builds |
 | `NGINX_VERSION` | yes | `1.30.9` | nginx image tag (frontend and mock-portal) |
-| `WORKER_CONCURRENCY` | no | `2` | Parallel runs per worker |
-| `PUBLIC_URL` | no | `http://localhost:8080` | Used in extension connect links |
+| `WORKER_CONCURRENCY` | no | `2` | Parallel runs per worker. Not read yet |
+| `PUBLIC_URL` | no | `http://localhost:8080` | Used in extension connect links. Not read yet |
 
 ## Install the Chrome extension
 
@@ -149,7 +152,8 @@ Chrome doesn't let websites install extensions, so it's loaded manually:
 ├── docs/                     # API.md (endpoint contracts), plans, design
 ├── ARCHITECTURE.md           # design and trade-offs
 ├── backend/                  # FastAPI app + worker (same image)
-│   ├── alembic/
+│   ├── alembic.ini
+│   ├── migrations/
 │   └── app/
 │       ├── api/              # routers
 │       ├── models/           # SQLAlchemy
@@ -170,9 +174,9 @@ docker compose logs -f worker      # watch runs
 docker compose down                # stop
 docker compose down -v             # stop and wipe the database
 
-# migrations
+# migrations (the backend already runs upgrade head on every start; use these for new revisions)
 docker compose exec backend alembic upgrade head
-docker compose exec backend alembic revision --autogenerate -m "message"
+docker compose exec backend alembic revision --autogenerate -m "message"   # then review the file: autogenerate misses CHECK constraints
 
 # tests
 docker compose exec backend pytest
@@ -185,7 +189,7 @@ cd extension && npm install && npm run build
 ### Backend tools outside Docker (optional)
 
 Docker runs everything, so you only need this to run ruff, mypy or pytest on your own machine. Python 3.12 or newer.
-The config tests run anywhere. The health tests need Postgres, which is not published, so run those with `docker compose exec backend pytest`.
+Only the config tests run outside Docker. The health, model and migration tests need Postgres, which is not published, so run the full suite with `docker compose exec backend pytest`.
 
 ```bash
 cd backend

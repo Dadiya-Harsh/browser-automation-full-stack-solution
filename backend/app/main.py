@@ -3,16 +3,28 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy.exc import SQLAlchemyError
 
 from app import __version__
-from app.api import health
+from app.api import auth, health
 from app.config import get_settings
+from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.db import create_engine
+from app.services.auth import create_login_limiter, seed_demo_user
 
 logger = logging.getLogger(__name__)
 
 API_PREFIX = "/api"
+
+
+async def _seed_demo_user(app: FastAPI) -> None:
+    try:
+        if await seed_demo_user(app.state.engine):
+            logger.info("demo user created")
+    except (SQLAlchemyError, OSError):
+        # /health reports the database as down, so a missing database must not stop startup.
+        logger.error("could not seed the demo user", exc_info=True)
 
 
 @asynccontextmanager
@@ -20,6 +32,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     settings = get_settings()
     configure_logging(settings.log_level)
     app.state.engine = create_engine(settings)
+    if settings.seed_demo_user:
+        await _seed_demo_user(app)
     logger.info("backend started")
     yield
     await app.state.engine.dispose()
@@ -33,7 +47,10 @@ def create_app() -> FastAPI:
         docs_url=f"{API_PREFIX}/docs",
         openapi_url=f"{API_PREFIX}/openapi.json",
     )
+    app.state.login_limiter = create_login_limiter()
+    register_error_handlers(app)
     app.include_router(health.router, prefix=API_PREFIX)
+    app.include_router(auth.router, prefix=API_PREFIX)
     return app
 
 

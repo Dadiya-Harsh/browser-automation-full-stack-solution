@@ -6,11 +6,6 @@ Guidance for AI Agnets when working in this repository.
 
 AI-assisted browser automation with self-healing selectors, a React dashboard, and a Chrome MV3 extension that fills web forms from saved profiles. Everything except the extension runs in Docker Compose.
 
-## Repo status
-
-<!-- Delete this section once docker-compose.yml and the backend skeleton are committed. -->
-Early stage: most folders and files described below don't exist yet. Before assuming a file or command exists, check with `git ls-files`. When you create something described here, follow this file and `.claude/rules/`.
-
 ## Source of truth
 - `docs/requirements.md`: what the assignment asks for. Check new work against it.
 - `docs/API.md`: every endpoint must match it. Ask before changing it.
@@ -39,7 +34,7 @@ docker compose up --build
 docker compose logs -f worker
 docker compose down            # add -v to wipe the database
 
-# Migrations
+# Migrations (backend runs upgrade head on start; use these for new revisions)
 docker compose exec backend alembic upgrade head
 docker compose exec backend alembic revision --autogenerate -m "<message>"
 

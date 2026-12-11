@@ -19,6 +19,14 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
+    # Empty is allowed so the app and /health start; auth refuses to run while it is empty.
+    jwt_secret: SecretStr = SecretStr("")
+    jwt_expire_minutes: int = Field(default=720, ge=1)
+    # Browsers drop Secure cookies on plain http, so this stays off for localhost.
+    cookie_secure: bool = False
+    # The demo account has a public password, so it is created only when this is turned on.
+    seed_demo_user: bool = False
+
     @property
     def database_url(self) -> URL:
         """Build the URL from parts so characters like `@` or `:` in the password stay safe.

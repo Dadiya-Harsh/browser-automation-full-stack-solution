@@ -421,7 +421,8 @@ Public sandbox workflows: SauceDemo (login → checkout, incl. edge-case users),
 ├── backend/
 │   ├── Dockerfile
 │   ├── pyproject.toml
-│   ├── alembic/
+│   ├── alembic.ini
+│   ├── migrations/
 │   └── app/
 │       ├── main.py
 │       ├── config.py
