@@ -1,0 +1,112 @@
+name: autofill-agent
+
+# Settings shared by backend and worker. Values come from .env.
+x-backend-env: &backend-env
+  DB_DRIVER: ${DB_DRIVER:?set DB_DRIVER in .env}
+  DB_HOST: ${DB_HOST:?set DB_HOST in .env}
+  DB_PORT: ${DB_PORT:?set DB_PORT in .env}
+  DB_USER: ${DB_USER:?set DB_USER in .env}
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+  DB_NAME: ${DB_NAME:?set DB_NAME in .env}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+services:
+  postgres:
+    image: postgres:${POSTGRES_VERSION:?set POSTGRES_VERSION in .env}
+    restart: unless-stopped
+    # Not published: only backend and worker reach it, on the internal network.
+    command: ["postgres", "-c", "port=${DB_PORT:?set DB_PORT in .env}"]
+    environment:
+      POSTGRES_USER: ${DB_USER:?set DB_USER in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:?set DB_NAME in .env}
+      PGPORT: ${DB_PORT}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:?set PLAYWRIGHT_VERSION in .env}
+        UV_VERSION: ${UV_VERSION:?set UV_VERSION in .env}
+    image: autofill-agent-backend:dev
+    restart: unless-stopped
+    command:
+      - python
+      - -m
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - ${BACKEND_PORT:?set BACKEND_PORT in .env}
+    environment: *backend-env
+    volumes:
+      - ./backend:/app
+      - artifacts:/data/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:${BACKEND_PORT}/api/health', timeout=3)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    # Same image as backend; `up --build` builds it through the backend service.
+    image: autofill-agent-backend:dev
+    pull_policy: never
+    restart: unless-stopped
+    command: ["python", "-m", "app.engine.worker"]
+    environment: *backend-env
+    # Chromium needs more shared memory than Docker's 64 MB default.
+    shm_size: 1gb
+    init: true
+    volumes:
+      - ./backend:/app
+      - artifacts:/data/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NODE_VERSION: ${NODE_VERSION:?set NODE_VERSION in .env}
+        NGINX_VERSION: ${NGINX_VERSION:?set NGINX_VERSION in .env}
+    restart: unless-stopped
+    environment:
+      BACKEND_PORT: ${BACKEND_PORT:?set BACKEND_PORT in .env}
+      # Only substitute BACKEND_* into the nginx template, never nginx's own $variables.
+      NGINX_ENVSUBST_FILTER: BACKEND_
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  mock-portal:
+    build:
+      context: ./mock-portal
+      args:
+        NODE_VERSION: ${NODE_VERSION:?set NODE_VERSION in .env}
+        NGINX_VERSION: ${NGINX_VERSION:?set NGINX_VERSION in .env}
+    restart: unless-stopped
+    ports:
+      - "${PORTAL_PORT:-8090}:80"
+
+volumes:
+  pgdata:
+  artifacts:
