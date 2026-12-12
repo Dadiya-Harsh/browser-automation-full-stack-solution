@@ -40,6 +40,25 @@ class Settings(BaseSettings):
     # Uploaded documents live here; in Compose this is the shared `artifacts` volume.
     artifacts_dir: Path = Path("/data/artifacts")
 
+    # Worker tuning. Defaults suit one worker; Compose does not pass these through yet.
+    worker_concurrency: int = Field(default=2, ge=1, le=16)
+    worker_poll_interval_seconds: float = Field(default=2.0, gt=0)
+    worker_heartbeat_interval_seconds: float = Field(default=5.0, gt=0)
+    # /health reports the worker as down past this age, and other workers' runs are recovered.
+    worker_stale_after_seconds: float = Field(default=30.0, gt=0)
+    worker_shutdown_grace_seconds: float = Field(default=30.0, gt=0)
+    schedule_resync_interval_seconds: float = Field(default=60.0, gt=0)
+
+    # Step execution. A step's own `timeout_ms` wins; the default covers a missing or zero value.
+    action_default_timeout_ms: int = Field(default=8000, ge=1)
+    # How long the generic popup closer waits for a close control to work.
+    modal_dismiss_timeout_ms: int = Field(default=1500, ge=1)
+    # With a saved session loaded, each login step waits this long for its field before it is
+    # skipped as "already logged in".
+    session_login_probe_timeout_ms: int = Field(default=1500, ge=1)
+    # Default and hard cap for pages a `paginate` step walks, whatever its own max_pages says.
+    paginate_max_pages: int = Field(default=10, ge=1, le=1000)
+
     @property
     def database_url(self) -> URL:
         """Build the URL from parts so characters like `@` or `:` in the password stay safe.

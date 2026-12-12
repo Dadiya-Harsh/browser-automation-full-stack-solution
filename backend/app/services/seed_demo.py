@@ -1,0 +1,273 @@
+"""Demo data: the "Add candidate - mock portal" workflow with its credential and profile.
+
+Idempotent: every row is looked up before it is created, so restarts never duplicate anything.
+The credential password is encrypted with the Fernet key, so seeding is skipped without one.
+"""
+
+import logging
+import uuid
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from app.config import Settings
+from app.models import Credential, Document, Profile, Workflow, WorkflowStep
+from app.models.enums import DocStatus, ProfileType, StepAction
+from app.schemas.workflows import StepInput
+from app.services import crypto, storage
+
+logger = logging.getLogger(__name__)
+
+PORTAL_URL = "http://mock-portal"
+# `modal=0` keeps the portal's random cookie popup out of the demo; step 2 still handles it.
+START_URL = f"{PORTAL_URL}/login?modal=0"
+WORKFLOW_NAME = "Add candidate - mock portal"
+CREDENTIAL_NAME = "Mock portal (demo)"
+CREDENTIAL_USERNAME = "admin"
+# Public password of the mock portal, not a real secret.
+CREDENTIAL_PASSWORD = "admin123"
+PROFILE_NAME = "Demo candidate"
+RESUME_ID = uuid.uuid5(uuid.NAMESPACE_URL, "autofill-agent/demo/resume")
+RESUME_FILENAME = "demo-resume.pdf"
+# A minimal but well-formed PDF; the portal only checks the extension and size.
+RESUME_BYTES = (
+    b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+    b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+    b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n"
+    b"trailer<</Root 1 0 R>>\n%%EOF\n"
+)
+PROFILE_DATA: dict[str, Any] = {
+    "full_name": "Rahul Shah",
+    "email": "rahul.shah@example.com",
+    "phone": "+91 90000 00000",
+    "date_of_birth": "1998-04-12",
+    "current_role": "Software Engineer",
+    "years_of_experience": "3",
+    "skills": ["Python", "FastAPI", "PostgreSQL"],
+    "notice_period_days": "30",
+    "willing_to_relocate": True,
+}
+LONG_TIMEOUT_MS = 15_000
+
+
+def _step(order: int, action: StepAction, intent: str, **fields: Any) -> StepInput:
+    return StepInput(order=order, action=action, intent=intent, **fields)
+
+
+def demo_steps() -> list[StepInput]:
+    """The v1 selectors of mock-portal/src (see mock-portal/README.md)."""
+    fill = StepAction.FILL
+    click = StepAction.CLICK
+    return [
+        _step(
+            1,
+            StepAction.GOTO,
+            "Open the portal login page",
+            options={"url": "{{workflow.start_url}}"},
+        ),
+        _step(
+            2,
+            StepAction.DISMISS_MODAL,
+            "Close the cookie popup if it shows",
+            selector="#cookie-accept",
+            fallback_selectors=["#cookie-close"],
+        ),
+        _step(
+            3,
+            fill,
+            "Username field",
+            selector="#username",
+            fallback_selectors=["input[name=username]"],
+            value_template="{{credential.username}}",
+        ),
+        _step(
+            4,
+            fill,
+            "Password field",
+            selector="#password",
+            fallback_selectors=["input[type=password]"],
+            value_template="{{credential.password}}",
+        ),
+        _step(5, click, "Log in button", selector="#login-button"),
+        _step(
+            6,
+            StepAction.WAIT_FOR,
+            "Dashboard data has loaded",
+            selector="#dashboard-data",
+            timeout_ms=LONG_TIMEOUT_MS,
+            options={"state": "visible"},
+        ),
+        _step(
+            7,
+            click,
+            "Open the Add Candidate page",
+            selector='nav[aria-label="Main"] a[href="/candidates/new"]',
+        ),
+        _step(
+            8,
+            fill,
+            "Full name field",
+            selector="#full-name",
+            fallback_selectors=["input[name=full-name]"],
+            value_template="{{profile.full_name}}",
+        ),
+        _step(
+            9,
+            fill,
+            "Email field",
+            selector="#email",
+            fallback_selectors=["input[name=email]"],
+            value_template="{{profile.email}}",
+        ),
+        _step(
+            10,
+            fill,
+            "Phone field",
+            selector="#phone",
+            fallback_selectors=["input[name=phone]"],
+            value_template="{{profile.phone}}",
+        ),
+        _step(
+            11,
+            fill,
+            "Date of birth field",
+            selector="#date-of-birth",
+            fallback_selectors=["input[name=date-of-birth]"],
+            value_template="{{profile.date_of_birth}}",
+        ),
+        _step(12, click, "Next button on step 1", selector="#next-button"),
+        _step(
+            13,
+            StepAction.SELECT,
+            "Current role dropdown",
+            selector="#current-role",
+            value_template="{{profile.current_role}}",
+            options={"match": "label"},
+        ),
+        _step(
+            14,
+            fill,
+            "Years of experience field",
+            selector="#years-of-experience",
+            value_template="{{profile.years_of_experience}}",
+        ),
+        _step(15, fill, "Skills field", selector="#skills", value_template="{{profile.skills}}"),
+        _step(
+            16,
+            fill,
+            "Notice period field",
+            selector="#notice-period",
+            value_template="{{profile.notice_period_days}}",
+        ),
+        _step(
+            17,
+            StepAction.CHECK,
+            "Willing to relocate checkbox",
+            selector="#relocate",
+            value_template="{{profile.willing_to_relocate}}",
+        ),
+        _step(18, click, "Next button on step 2", selector="#next-button"),
+        _step(
+            19,
+            StepAction.UPLOAD,
+            "Resume upload",
+            selector="#resume",
+            options={"file_template": "{{profile.files.resume}}"},
+        ),
+        _step(20, click, "Submit button", selector="#submit-button"),
+        _step(
+            21,
+            StepAction.ASSERT_TEXT,
+            "Success message names the candidate",
+            selector="#success-message",
+            options={"expected": "Candidate {{profile.full_name}} was added successfully"},
+        ),
+    ]
+
+
+async def _get_or_create_credential(session: AsyncSession, settings: Settings) -> Credential:
+    existing = await session.scalar(
+        select(Credential).where(
+            Credential.name == CREDENTIAL_NAME, Credential.site_url == PORTAL_URL
+        )
+    )
+    if existing is not None:
+        return existing
+    credential = Credential(
+        name=CREDENTIAL_NAME,
+        site_url=PORTAL_URL,
+        username=CREDENTIAL_USERNAME,
+        password_encrypted=crypto.encrypt(CREDENTIAL_PASSWORD, settings),
+    )
+    session.add(credential)
+    await session.flush()
+    return credential
+
+
+async def _ensure_resume(session: AsyncSession, artifacts_dir: Path) -> Document:
+    document = await session.get(Document, RESUME_ID)
+    if document is not None:
+        return document
+    kind = storage.ALLOWED_KINDS[".pdf"]
+    relative = storage.new_relative_path(RESUME_ID, kind)
+    await storage.save_file(artifacts_dir, relative, RESUME_BYTES)
+    document = Document(
+        id=RESUME_ID,
+        filename=RESUME_FILENAME,
+        mime_type=kind.mime_type,
+        size_bytes=len(RESUME_BYTES),
+        storage_path=relative,
+        status=DocStatus.DONE,
+    )
+    session.add(document)
+    await session.flush()
+    return document
+
+
+async def _get_or_create_profile(session: AsyncSession, document: Document) -> Profile:
+    existing = await session.scalar(select(Profile).where(Profile.name == PROFILE_NAME))
+    if existing is not None:
+        return existing
+    profile = Profile(
+        name=PROFILE_NAME,
+        type=ProfileType.CANDIDATE,
+        data=PROFILE_DATA,
+        files={"resume": str(document.id)},
+    )
+    session.add(profile)
+    await session.flush()
+    return profile
+
+
+async def _add_workflow(session: AsyncSession, credential: Credential, profile: Profile) -> None:
+    workflow = Workflow(
+        name=WORKFLOW_NAME,
+        description="Logs in to the mock portal and adds one candidate",
+        start_url=START_URL,
+        credential_id=credential.id,
+        profile_id=profile.id,
+    )
+    session.add(workflow)
+    await session.flush()
+    session.add_all(
+        WorkflowStep(workflow_id=workflow.id, **step.model_dump(exclude={"id"}))
+        for step in demo_steps()
+    )
+
+
+async def seed_demo_workflow(engine: AsyncEngine, settings: Settings) -> bool:
+    """Create the demo workflow if absent. Returns True when it was added."""
+    if not settings.fernet_key.get_secret_value():
+        logger.warning("FERNET_KEY is empty: skipping the demo workflow and credential seed")
+        return False
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        if await session.scalar(select(Workflow.id).where(Workflow.name == WORKFLOW_NAME)):
+            return False
+        credential = await _get_or_create_credential(session, settings)
+        document = await _ensure_resume(session, settings.artifacts_dir)
+        profile = await _get_or_create_profile(session, document)
+        await _add_workflow(session, credential, profile)
+        await session.commit()
+    return True

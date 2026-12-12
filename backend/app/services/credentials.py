@@ -1,5 +1,6 @@
 """Credential CRUD. Passwords are encrypted on the way in and never read back out here."""
 
+import asyncio
 import logging
 import uuid
 
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.core.pagination import Page, PageParams, paginate
+from app.engine import browser
 from app.models import Credential, Workflow
 from app.schemas.credentials import CredentialCreate, CredentialRead, CredentialUpdate
 from app.services import crypto
@@ -79,7 +81,8 @@ async def create_credential(
     return to_read(credential)
 
 
-def _apply_update(credential: Credential, body: CredentialUpdate, settings: Settings) -> None:
+def _apply_update(credential: Credential, body: CredentialUpdate, settings: Settings) -> bool:
+    """Apply the changes; True when the saved session must be dropped."""
     changes = body.model_dump(exclude_unset=True, exclude={"password", "clear_session"})
     reset_session = body.clear_session
     if "site_url" in changes and changes["site_url"] != credential.site_url:
@@ -93,6 +96,16 @@ def _apply_update(credential: Credential, body: CredentialUpdate, settings: Sett
         setattr(credential, field, value)
     if reset_session:
         credential.storage_state_path = None
+    return reset_session
+
+
+async def _delete_session_file(credential_id: uuid.UUID, settings: Settings) -> None:
+    """The DB column already says "no session"; this removes the cookies from disk too."""
+    try:
+        await asyncio.to_thread(browser.delete_session_file, settings.artifacts_dir, credential_id)
+    except OSError:
+        logger.error("could not delete saved session file id=%s", credential_id, exc_info=True)
+        raise
 
 
 async def update_credential(
@@ -102,8 +115,10 @@ async def update_credential(
     settings: Settings,
 ) -> CredentialRead:
     credential = await _get(session, credential_id)
-    _apply_update(credential, body, settings)
+    reset_session = _apply_update(credential, body, settings)
     await session.commit()
+    if reset_session:
+        await _delete_session_file(credential.id, settings)
     await session.refresh(credential)
     logger.info("credential updated id=%s", credential.id)
     return to_read(credential)

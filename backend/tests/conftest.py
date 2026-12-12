@@ -5,7 +5,7 @@ from contextlib import contextmanager
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings, get_settings
 from app.db import create_engine
@@ -78,5 +78,17 @@ async def session(scratch_settings: Settings) -> AsyncIterator[AsyncSession]:
             ) as db_session:
                 yield db_session
             await outer.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def session_factory(
+    committed_database_settings: Settings,
+) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Sessions that commit for real, so concurrent claimers see each other's locks."""
+    engine = create_engine(committed_database_settings)
+    try:
+        yield async_sessionmaker(engine, expire_on_commit=False)
     finally:
         await engine.dispose()

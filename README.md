@@ -69,7 +69,7 @@ Then open:
 | API docs (Swagger) | http://localhost:8080/api/docs |
 | Mock portal | http://localhost:8090 |
 
-On every start the backend applies database migrations. When `SEED_DEMO_USER=true` (the `.env.example` default) it also creates the demo account if it is missing. The sample workflows arrive with the Phase 4 and 9 features.
+On every start the backend applies database migrations. When `SEED_DEMO_USER=true` (the `.env.example` default) it also creates the demo account if it is missing. With the same flag, and when `FERNET_KEY` is set, it also seeds the demo workflow **Add candidate - mock portal**: a credential `admin` / `admin123` for `http://mock-portal`, a "Demo candidate" profile with a sample resume PDF, and a 21-step workflow that logs in to the v1 mock portal, fills the 3-step Add Candidate form, submits it and asserts the success message. Seeding is idempotent (it skips if the workflow exists); with an empty `FERNET_KEY` it logs a warning and skips. Run it from the API (`POST /api/workflows/{id}/run`) with the worker running; v1 passes with no AI call. Saved sessions: after a successful run the browser session is saved for the credential, and the next run starts already logged in. The login steps (from the first step to the last one that uses `{{credential.*}}`, plus the click after it) are then probed briefly and recorded as `skipped` with a `session_active` note when their fields are not on the page, so the second run of the demo workflow skips straight to the dashboard. If a run that loaded a saved session fails (for example the session expired), the saved session is cleared so the next run logs in again; `PATCH /api/credentials/{id}` with `clear_session` also deletes the session file. Playwright traces are masked before they are kept: the credential's username and password are replaced in every entry of `trace.zip`. More sample workflows arrive with the Phase 9 features.
 
 **Demo login:** `demo@autofill.local` / `demo1234`
 
@@ -107,12 +107,21 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `SEED_DEMO_USER` | no | `true` | Creates the public demo admin (`demo@autofill.local`) on start. `.env.example` turns it on for local use; the default is off, so keep it off on any public deployment |
 | `LOG_LEVEL` | no | `INFO` | Backend and worker log level |
 | `ARTIFACTS_DIR` | no | `/data/artifacts` | Where uploaded documents are stored. The default is the Compose `artifacts` volume mount, so leave it unset there |
+| `ACTION_DEFAULT_TIMEOUT_MS` | no | `8000` | Timeout for a step action when the step has none. Compose doesn't pass it through yet |
+| `MODAL_DISMISS_TIMEOUT_MS` | no | `1500` | How long the generic popup closer waits for a close control to work. Compose doesn't pass it through yet |
+| `SESSION_LOGIN_PROBE_TIMEOUT_MS` | no | `1500` | When a run loads a saved login session, each login step waits this long for its field and is skipped (`session_active`) if it never shows. Compose doesn't pass it through yet |
+| `PAGINATE_MAX_PAGES` | no | `10` | Default and hard cap for pages a `paginate` step walks. Compose doesn't pass it through yet |
 | `POSTGRES_VERSION` | yes | `16.16` | Postgres image tag |
-| `PLAYWRIGHT_VERSION` | yes | `1.66.0` | Playwright image tag. Must match the `playwright` pin in `backend/pyproject.toml` once it is added |
+| `PLAYWRIGHT_VERSION` | yes | `1.66.0` | Playwright image tag. Must match the `playwright` pin in `backend/pyproject.toml` |
 | `UV_VERSION` | yes | `0.13.14` | `uv` image tag used to install backend dependencies |
 | `NODE_VERSION` | yes | `24.24.0` | Node image tag for the frontend and mock-portal builds |
 | `NGINX_VERSION` | yes | `1.30.9` | nginx image tag (frontend and mock-portal) |
-| `WORKER_CONCURRENCY` | no | `2` | Parallel runs per worker. Not read yet |
+| `WORKER_CONCURRENCY` | no | `2` | Parallel runs per worker (1-16). Compose doesn't pass it to the worker yet: add it to `x-backend-env` in `docker-compose.yml` to change it |
+| `WORKER_POLL_INTERVAL_SECONDS` | no | `2` | How often an idle worker looks for queued runs. Same Compose note as above |
+| `WORKER_HEARTBEAT_INTERVAL_SECONDS` | no | `5` | How often the worker writes its heartbeat. Same Compose note |
+| `WORKER_STALE_AFTER_SECONDS` | no | `30` | Heartbeat age after which `/health` reports the worker down and its running runs are failed as `worker_stopped`. Same Compose note |
+| `WORKER_SHUTDOWN_GRACE_SECONDS` | no | `30` | How long a stopping worker waits for in-flight runs before failing them. Same Compose note |
+| `SCHEDULE_RESYNC_INTERVAL_SECONDS` | no | `60` | How often the worker re-reads workflow cron schedules. Same Compose note |
 | `PUBLIC_URL` | no | `http://localhost:8080` | Used in extension connect links. Not read yet |
 
 ## Install the Chrome extension
@@ -161,7 +170,7 @@ Chrome doesn't let websites install extensions, so it's loaded manually:
 │       ├── models/           # SQLAlchemy
 │       ├── schemas/          # Pydantic
 │       ├── services/         # llm, crypto, credentials, profiles, documents, extraction, storage
-│       └── engine/           # worker, runner, actions, healer, pruner, guards
+│       └── engine/           # worker, queue, runner, steps, actions, templates, artifacts (healer, pruner, guards arrive in Phase 5)
 ├── frontend/                 # React dashboard
 ├── extension/                # Chrome MV3 extension
 └── mock-portal/              # test SPA for the demo

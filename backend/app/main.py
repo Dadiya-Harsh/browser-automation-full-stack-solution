@@ -6,12 +6,14 @@ from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import __version__
-from app.api import auth, credentials, documents, health, profiles, workflows
+from app.api import auth, credentials, documents, health, profiles, runs, workflows
 from app.config import get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.db import create_engine
 from app.services.auth import create_login_limiter, seed_demo_user
+from app.services.crypto import CryptoError
+from app.services.seed_demo import seed_demo_workflow
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,14 @@ async def _seed_demo_user(app: FastAPI) -> None:
         logger.error("could not seed the demo user", exc_info=True)
 
 
+async def _seed_demo_workflow(app: FastAPI) -> None:
+    try:
+        if await seed_demo_workflow(app.state.engine, get_settings()):
+            logger.info("demo workflow created")
+    except (SQLAlchemyError, OSError, CryptoError):
+        logger.error("could not seed the demo workflow", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     settings = get_settings()
@@ -34,6 +44,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.engine = create_engine(settings)
     if settings.seed_demo_user:
         await _seed_demo_user(app)
+        await _seed_demo_workflow(app)
     logger.info("backend started")
     yield
     await app.state.engine.dispose()
@@ -55,6 +66,7 @@ def create_app() -> FastAPI:
     app.include_router(documents.router, prefix=API_PREFIX)
     app.include_router(profiles.router, prefix=API_PREFIX)
     app.include_router(workflows.router, prefix=API_PREFIX)
+    app.include_router(runs.router, prefix=API_PREFIX)
     return app
 
 

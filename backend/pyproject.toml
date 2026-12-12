@@ -2,7 +2,7 @@
 name = "autofill-agent-backend"
 version = "0.1.0"
 requires-python = ">=3.12"
-# Pinned. Phase 4 adds `playwright==<PLAYWRIGHT_VERSION from .env>`: the pip package must match the image tag.
+# Pinned. `playwright` must equal PLAYWRIGHT_VERSION in .env: the pip package must match the image tag.
 dependencies = [
     "fastapi==0.167.0",
     "uvicorn[standard]==0.56.0",
@@ -18,6 +18,8 @@ dependencies = [
     "openpyxl==3.1.5",
     "python-docx==1.2.0",
     "python-multipart==0.0.34",
+    "playwright==1.66.0",
+    "apscheduler==3.11.3",
 ]
 
 [dependency-groups]
@@ -46,8 +48,14 @@ python_version = "3.12"
 strict = true
 exclude = ['(^|/)\.worktrees/']
 
+# APScheduler 3.x ships no type information.
+[[tool.mypy.overrides]]
+module = "apscheduler.*"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 norecursedirs = [".worktrees", ".git", "node_modules"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = ["browser: launches the real Chromium that ships in the image"]

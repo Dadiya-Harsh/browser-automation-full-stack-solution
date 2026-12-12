@@ -13,6 +13,8 @@ anyio==4.16.0
     #   openai
     #   starlette
     #   watchfiles
+apscheduler==3.11.3
+    # via autofill-agent-backend
 argon2-cffi==25.1.0
     # via autofill-agent-backend
 argon2-cffi-bindings==26.2.0
@@ -32,7 +34,9 @@ et-xmlfile==2.0.0
 fastapi==0.167.0
     # via autofill-agent-backend
 greenlet==3.5.6
-    # via sqlalchemy
+    # via
+    #   playwright
+    #   sqlalchemy
 h11==0.16.0
     # via
     #   httpcore2
@@ -63,6 +67,8 @@ openpyxl==3.1.5
     # via autofill-agent-backend
 opentelemetry-api==1.46.1
     # via fastapi
+playwright==1.66.0
+    # via autofill-agent-backend
 pycparser==3.12 ; implementation_name != 'PyPy'
     # via cffi
 pydantic==2.14.4
@@ -120,6 +126,10 @@ typing-inspection==0.4.5
     #   fastapi
     #   pydantic
     #   pydantic-settings
+tzdata==2026.6 ; sys_platform == 'win32'
+    # via tzlocal
+tzlocal==5.4.5
+    # via apscheduler
 uvicorn==0.56.0
     # via autofill-agent-backend
 uvloop==0.24.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'

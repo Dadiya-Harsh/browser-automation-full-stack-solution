@@ -92,15 +92,24 @@ Order: `llm-client` first; `credentials` ∥ `profiles`; then `documents-extract
 ## Phase 4 — Deterministic runner
 
 - [x] **workflows-api**: workflows CRUD, `PUT /workflows/{id}/steps`, step validation (actions, options, templates), duplicate, `POST /workflows/{id}/run` (inserts a queued run)
-- [ ] **worker-loop**: worker process: claim with `SKIP LOCKED`, heartbeat, graceful shutdown, browser per worker + context per run, `storage_state` per credential, tracing, APScheduler for cron workflows
-- [ ] **actions**: `actions.py`: goto, click, fill, select, check, upload, download, wait_for, switch_frame, dismiss_modal, extract_table, paginate, assert_text; template resolution with credential masking; main → fallback → modal-dismiss order; artifacts on failure
-- [ ] **runs-api**: runs list/detail with step timeline, cancel, trace and downloads, run-step screenshot/dom endpoints
+- [x] **worker-loop**: worker process: claim with `SKIP LOCKED`, heartbeat, graceful shutdown, browser per worker + context per run, `storage_state` per credential, tracing, APScheduler for cron workflows
+- [x] **actions**: `actions.py`: goto, click, fill, select, check, upload, download, wait_for, switch_frame, dismiss_modal, extract_table, paginate, assert_text; template resolution with credential masking; main → fallback → modal-dismiss order; artifacts on failure
+- [x] **runs-api**: runs list/detail with step timeline, cancel, trace and downloads, run-step screenshot/dom endpoints
 
 Order: `workflows-api` → `worker-loop` → `actions`; `runs-api` ∥ with `actions` once `worker-loop` is merged.
 
 **Add agent:** `e2e-verifier` (drives the mock portal and checks results).
 
 **Done when:** a seeded "Add candidate - mock portal" workflow passes on v1 with zero AI calls; a forced failure produces a screenshot + DOM; two runs at once don't share cookies.
+
+**Phase 4 status: done and verified end to end** (`e2e-verifier`, then the session and trace fix). Follow-ups carried forward, none blocking:
+- Compose doesn't forward the worker and action settings (`WORKER_*`, `ACTION_DEFAULT_TIMEOUT_MS`, `MODAL_DISMISS_TIMEOUT_MS`, `SESSION_LOGIN_PROBE_TIMEOUT_MS`, `PAGINATE_MAX_PAGES`, `SCHEDULE_RESYNC_INTERVAL_SECONDS`); only the defaults apply. Needs a compose edit (ask first).
+- `extract_table` rows are not stored (no column). Needs a schema change (ask first).
+- Deleting a credential leaves its session file on disk (`delete_credential` needs `settings`).
+- Credential host check compares hostname only, not port. `paginate` `repeat_steps` meaning is unconfirmed.
+- `POST /workflows/{id}/run` accepts `headed` but ignores it (no `runs.headed` column; the worker could read the workflow's `headed`).
+- Credentials, profiles and documents are not scoped per user (the schema has no `user_id`); fine while single-tenant.
+- `GET /run-steps/{id}`, `/run-steps/{id}/pruned-dom` and the heals endpoints arrive with Phase 5 and 6.
 
 ---
 
@@ -162,7 +171,7 @@ Order: `ext-tokens-connect` ∥ `ext-shell` → `ext-scan-map` → `ext-fill` �
 
 ## Phase 10 — Hardening, docs, demo
 
-- [ ] **security-pass**: run the `security-auditor` agent (add it now); fix findings: secrets in logs, token scopes, CORS, upload limits, prompt-injection wrapper, extension permissions, DOM download headers
+- [ ] **security-pass**: run the `security-auditor` agent (add it now); fix findings: re-check that redacted traces (`redact_trace`) hold no base64-encoded secrets in other resource types; secrets in logs, token scopes, CORS, upload limits, prompt-injection wrapper, extension permissions, DOM download headers
 - [ ] **docs**: `ARCHITECTURE.md` (DOM pruning, healing lifecycle, React input injection, security, isolation, trade-offs incl. why the runner can't be serverless); `/docs-sync` for README and `CLAUDE.md`
 - [ ] **demo-release**: set `SEED_DEMO_USER=false` and `COOKIE_SECURE=true` on any public deploy; record the demo video following the README demo script, including two workflows running at once with different logins (isolation) and the tricky-popup and injection-text toggles; deploy (optional); tag `v1.0.0`; extension zip attached to the release
 
@@ -186,7 +195,5 @@ Dropped: Obscura browser driver. Chromium from the Playwright image is the only 
 
 | When | Add |
 |---|---|
-| Now | `test-runner`, `code-reviewer` |
-| Phase 3 | `api-contract-checker` |
-| Phase 4 | `e2e-verifier` |
+| Now (added) | `test-runner`, `code-reviewer`, `api-contract-checker`, `e2e-verifier` |
 | Phase 10 | `security-auditor` |

@@ -1,6 +1,7 @@
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings, get_db
 from app.config import Settings, get_settings
+from app.engine.browser import session_path
 from app.main import create_app
 from app.models import Credential, User, Workflow
 from app.services import auth as auth_service
@@ -34,11 +36,12 @@ PAYLOAD = {
 
 
 @pytest.fixture
-def settings() -> Settings:
+def settings(tmp_path: Path) -> Settings:
     return get_settings().model_copy(
         update={
             "jwt_secret": SecretStr(SECRET),
             "fernet_key": SecretStr(Fernet.generate_key().decode()),
+            "artifacts_dir": tmp_path,
         }
     )
 
@@ -221,6 +224,73 @@ async def test_update_clear_session_flag_clears_session(
 
     assert response.status_code == 200
     assert response.json()["has_saved_session"] is False
+
+
+def _write_session(settings: Settings, credential_id: str) -> Path:
+    path = session_path(settings.artifacts_dir, uuid.UUID(credential_id))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"cookies": [], "origins": []}')
+    return path
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"clear_session": True},
+        {"password": OTHER_PASSWORD},
+        {"site_url": "https://other.test"},
+    ],
+)
+async def test_changes_that_clear_the_session_also_delete_the_file(
+    client: httpx.AsyncClient,
+    session: AsyncSession,
+    settings: Settings,
+    change: dict[str, Any],
+) -> None:
+    created = await _create(client)
+    other = await _create(client, name="Other")
+    row = await _row(session, created["id"])
+    row.storage_state_path = SESSION_PATH
+    await session.flush()
+    state_file = _write_session(settings, created["id"])
+    other_file = _write_session(settings, other["id"])
+
+    response = await client.patch(f"{URL}/{created['id']}", json=change)
+
+    assert response.status_code == 200
+    assert not state_file.exists()
+    assert other_file.exists()
+
+
+async def test_a_plain_update_keeps_the_session_file(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    created = await _create(client)
+    state_file = _write_session(settings, created["id"])
+
+    await client.patch(f"{URL}/{created['id']}", json={"name": "Renamed"})
+
+    assert state_file.exists()
+
+
+async def test_clearing_a_session_with_no_file_is_fine(client: httpx.AsyncClient) -> None:
+    created = await _create(client)
+
+    response = await client.patch(f"{URL}/{created['id']}", json={"clear_session": True})
+
+    assert response.status_code == 200
+
+
+async def test_a_session_file_that_cannot_be_deleted_fails_loudly(
+    client: httpx.AsyncClient, settings: Settings
+) -> None:
+    created = await _create(client)
+    state_file = _write_session(settings, created["id"])
+    state_file.unlink()
+    state_file.mkdir()
+
+    with pytest.raises(OSError):
+        await client.patch(f"{URL}/{created['id']}", json={"clear_session": True})
 
 
 async def test_delete_removes_credential(client: httpx.AsyncClient) -> None:

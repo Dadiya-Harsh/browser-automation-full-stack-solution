@@ -17,7 +17,8 @@ function saveCandidates(candidates: Candidate[]): void {
 }
 
 export function addCandidate(draft: CandidateDraft): Candidate {
-  const candidate: Candidate = { ...draft, id: `cand-${crypto.randomUUID()}` };
+  // crypto.randomUUID() only exists in secure contexts, and the portal is served over plain http inside Docker.
+  const candidate: Candidate = { ...draft, id: `cand-${Date.now()}-${Math.random().toString(36).slice(2)}` };
   saveCandidates([...loadCandidates(), candidate]);
   return candidate;
 }
