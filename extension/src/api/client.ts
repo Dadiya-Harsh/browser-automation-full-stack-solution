@@ -40,6 +40,12 @@ export type Me = {
   token: { id: string; name: string; scopes: string[] };
 };
 
+export type ConnectExchange = {
+  token: string;
+  tokenId: string;
+  user: { id: string; email: string };
+};
+
 export type ListSourceParams = {
   q?: string;
   type?: string;
@@ -118,6 +124,17 @@ function isMe(value: unknown): value is Me {
     typeof me.token?.id === "string" &&
     typeof me.token.name === "string" &&
     Array.isArray(me.token.scopes)
+  );
+}
+
+function isConnectExchange(value: unknown): value is ConnectExchange {
+  const body = value as Partial<ConnectExchange> | null;
+  return (
+    typeof body?.token === "string" &&
+    body.token !== "" &&
+    typeof body.tokenId === "string" &&
+    typeof body.user?.id === "string" &&
+    typeof body.user.email === "string"
   );
 }
 
@@ -240,13 +257,14 @@ function filenameFromResponse(response: Response, documentId: string): string {
 export function createApiClient(fetchFn: FetchFn = (...args) => fetch(...args)) {
   async function send(
     target: URL,
-    token: string,
+    token: string | null,
     init: { method: "GET" | "POST"; body?: string; accept: string; timeoutMs?: number },
   ): Promise<Response> {
-    const headers: Record<string, string> = {
-      Authorization: `${BEARER_SCHEME} ${token}`,
-      Accept: init.accept,
-    };
+    const headers: Record<string, string> = { Accept: init.accept };
+    // The connect exchange has no token yet: the one-time code is the proof.
+    if (token !== null) {
+      headers.Authorization = `${BEARER_SCHEME} ${token}`;
+    }
     if (init.body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
@@ -274,7 +292,7 @@ export function createApiClient(fetchFn: FetchFn = (...args) => fetch(...args)) 
   async function requestJson(
     baseUrl: string,
     path: string,
-    token: string,
+    token: string | null,
     options: {
       method: "GET" | "POST";
       params?: ListSourceParams;
@@ -300,6 +318,17 @@ export function createApiClient(fetchFn: FetchFn = (...args) => fetch(...args)) 
     async getMe(baseUrl: string, token: string): Promise<Me> {
       const body = await requestJson(baseUrl, API_PATHS.me, token);
       if (!isMe(body)) {
+        throw new ApiError("invalid_response", "The backend sent an unexpected response.");
+      }
+      return body;
+    },
+
+    async exchangeConnectCode(baseUrl: string, code: string): Promise<ConnectExchange> {
+      const body = await requestJson(baseUrl, API_PATHS.connectExchange, null, {
+        method: "POST",
+        body: { code },
+      });
+      if (!isConnectExchange(body)) {
         throw new ApiError("invalid_response", "The backend sent an unexpected response.");
       }
       return body;

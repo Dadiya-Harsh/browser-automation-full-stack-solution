@@ -1,6 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { RequireAuth } from "./features/auth/RequireAuth";
+import { ConnectDonePage } from "./pages/Connect/ConnectDonePage";
+import { ConnectExtensionPage } from "./pages/Connect/ConnectExtensionPage";
 import { CredentialsPage } from "./pages/Credentials/CredentialsPage";
 import { DataPage } from "./pages/Data/DataPage";
 import { HealsPage } from "./pages/Heals/HealsPage";
@@ -58,6 +60,11 @@ export function AppRouter() {
               />
             }
           />
+        </Route>
+
+        <Route element={<RequireAuth title="Connect extension" bare />}>
+          <Route path="/connect-extension" element={<ConnectExtensionPage />} />
+          <Route path="/connect-extension/done" element={<ConnectDonePage />} />
         </Route>
 
         <Route element={<RequireAuth title="Settings" />}>

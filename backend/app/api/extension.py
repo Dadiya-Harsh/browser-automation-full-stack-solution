@@ -1,22 +1,29 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     ExtensionAuth,
     get_app_settings,
+    get_connect_codes,
+    get_connect_limiter,
     get_current_user,
     get_db,
     get_extension_token,
     require_scope,
 )
 from app.config import Settings
+from app.core.rate_limit import SlidingWindowLimiter
 from app.models import User
 from app.models.enums import ProfileType
 from app.schemas.extension import (
+    ConnectApproved,
+    ConnectApproveRequest,
+    ConnectExchanged,
+    ConnectExchangeRequest,
     ExtensionDocumentList,
     ExtensionMe,
     ExtensionProfileList,
@@ -28,13 +35,15 @@ from app.schemas.extension import (
     SaveMappingResultsRequest,
     SaveMappingResultsResponse,
 )
-from app.services import extension_map, extension_package
+from app.services import extension_connect, extension_map, extension_package
 from app.services import tokens as tokens_service
+from app.services.connect_codes import ConnectCodeStore
 
 router = APIRouter(prefix="/extension", tags=["extension"])
 
 ZIP_MEDIA_TYPE = "application/zip"
 MAX_SEARCH_LENGTH = 255
+UNKNOWN_CLIENT = "unknown"
 
 
 @router.get("/package", response_class=Response, status_code=status.HTTP_200_OK)
@@ -58,6 +67,35 @@ async def read_status(
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> ExtensionStatus:
     return await tokens_service.get_status(session, user)
+
+
+@router.post("/connect/approve", response_model=ConnectApproved, status_code=status.HTTP_200_OK)
+async def approve_connect(
+    body: ConnectApproveRequest,
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+    store: Annotated[ConnectCodeStore, Depends(get_connect_codes)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> ConnectApproved:
+    extension_connect.check_dashboard_origin(
+        request.headers.get("Origin"),
+        request.headers.get("Referer"),
+        settings.dashboard_origin,
+        request.headers.get("Host", ""),
+    )
+    return extension_connect.approve(store, user, body.device_name)
+
+
+@router.post("/connect/exchange", response_model=ConnectExchanged, status_code=status.HTTP_200_OK)
+async def exchange_connect(
+    body: ConnectExchangeRequest,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    store: Annotated[ConnectCodeStore, Depends(get_connect_codes)],
+    limiter: Annotated[SlidingWindowLimiter, Depends(get_connect_limiter)],
+) -> ConnectExchanged:
+    host = request.client.host if request.client else UNKNOWN_CLIENT
+    return await extension_connect.exchange(session, store, limiter, host, body.code)
 
 
 @router.get("/me", response_model=ExtensionMe, status_code=status.HTTP_200_OK)

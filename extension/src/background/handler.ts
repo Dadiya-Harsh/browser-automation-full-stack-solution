@@ -25,6 +25,7 @@ import type {
   OverlayReviewItem,
 } from "../types/forms";
 import { validateBackendUrl } from "../url";
+import { startDashboardConnect, type ConnectStartDeps } from "./connectFlow";
 import { RESTRICTED_PAGE_REASON, type ActiveTabInfo, type TabBridge } from "./tabBridge";
 
 export type HandlerDeps = {
@@ -33,6 +34,7 @@ export type HandlerDeps = {
   tabBridge: TabBridge;
   hasHostPermission: (pattern: string) => Promise<boolean>;
   openPanel: (windowId: number) => Promise<void>;
+  connect: ConnectStartDeps;
 };
 
 const stateResponse = (state: ConnectionState, backendUrl: string | null): StateResponse => ({
@@ -603,6 +605,8 @@ export async function handleMessage(message: Message, deps: HandlerDeps): Promis
       return connect(deps, message);
     case "SAVE_BACKEND_URL":
       return saveBackendUrl(deps, message);
+    case "CONNECT_VIA_DASHBOARD":
+      return startDashboardConnect(deps.connect);
     case "DISCONNECT":
       return disconnect(deps);
     case "GET_STATUS":

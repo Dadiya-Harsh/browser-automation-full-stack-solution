@@ -1,5 +1,5 @@
 import { errorText, logger } from "../logger";
-import type { ConnectionState } from "../messages";
+import { isConnectResultBroadcast, type ConnectionState } from "../messages";
 import { sendMessage } from "../messaging";
 import { STORAGE_KEYS } from "../settings";
 import { applyTheme } from "../theme";
@@ -9,6 +9,7 @@ import type {
   ExtensionProfileItem,
   MappingSourceType,
 } from "../types/forms";
+import { connectFromPanel } from "./connect";
 import {
   renderSidepanel,
   requireElement,
@@ -76,6 +77,16 @@ function handlePanelAction(id: PanelActionId): void {
   }
   if (id === "open-dashboard" && state.backendUrl !== null) {
     openDashboardUrl(state.backendUrl);
+    return;
+  }
+  if (id === "open-settings" && state.screen === "edge" && state.edgeKind === "disconnected") {
+    void connectFromPanel(state.backendUrl, {
+      startConnect: () => sendMessage({ type: "CONNECT_VIA_DASHBOARD" }),
+      openOptions: () => void chrome.runtime.openOptionsPage(),
+    }).catch((error: unknown) => {
+      logger.error(`Dashboard connect failed: ${errorText(error)}`);
+      void chrome.runtime.openOptionsPage();
+    });
     return;
   }
   void chrome.runtime.openOptionsPage();
@@ -806,7 +817,7 @@ const callbacks: SidepanelCallbacks = {
 };
 
 applyTheme();
-requireElement("settings-button").addEventListener("click", () => handlePanelAction("open-settings"));
+requireElement("settings-button").addEventListener("click", () => void chrome.runtime.openOptionsPage());
 
 if (typeof chrome !== "undefined" && chrome.tabs) {
   chrome.tabs.onActivated.addListener(() => void refreshTabStatus());
@@ -826,6 +837,28 @@ if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
     ) {
       void boot();
     }
+  });
+}
+
+if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+  chrome.runtime.onMessage.addListener((message: unknown) => {
+    if (!isConnectResultBroadcast(message)) {
+      return false;
+    }
+    const result = message.state;
+    if (result === null) {
+      void boot();
+    } else if (result.status === "error") {
+      setState({
+        screen: "edge",
+        backendUrl: state.backendUrl,
+        connection: result,
+        edgeKind: result.kind === "unreachable" ? "unreachable" : "error",
+        message: result.message,
+        tab: null,
+      });
+    }
+    return false;
   });
 }
 

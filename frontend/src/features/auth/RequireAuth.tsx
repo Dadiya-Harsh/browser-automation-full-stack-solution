@@ -1,4 +1,4 @@
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useCurrentUser } from "../../api/hooks/useAuth";
 import { ErrorState } from "../../components/ErrorState";
@@ -7,9 +7,11 @@ import { AppShell } from "../shell/AppShell";
 
 export type RequireAuthProps = {
   title: string;
+  // Full-page screens (like the extension connect card) render without the dashboard shell.
+  bare?: boolean;
 };
 
-export function RequireAuth({ title }: RequireAuthProps) {
+export function RequireAuth({ title, bare = false }: RequireAuthProps) {
   const location = useLocation();
   const { data: user, isLoading, isError, error, refetch } = useCurrentUser();
 
@@ -53,6 +55,10 @@ export function RequireAuth({ title }: RequireAuthProps) {
         replace
       />
     );
+  }
+
+  if (bare) {
+    return <Outlet />;
   }
 
   return <AppShell title={title} user={user} />;

@@ -1,5 +1,5 @@
 import { errorText, logger } from "../logger";
-import type { ConnectionState, StateResponse } from "../messages";
+import { isConnectResultBroadcast, type ConnectionState, type StateResponse } from "../messages";
 import { sendMessage } from "../messaging";
 import { BACKEND_URL_PLACEHOLDER, MASKED_TOKEN_PLACEHOLDER } from "../settings";
 import { applyTheme } from "../theme";
@@ -13,8 +13,14 @@ const saveButton = requireElement("save-button") as HTMLButtonElement;
 const useTokenButton = requireElement("use-token-button") as HTMLButtonElement;
 const statusAction = requireElement("status-action") as HTMLButtonElement;
 const banner = requireElement("permission-banner");
+const connectButton = requireElement("connect-button") as HTMLButtonElement;
+const tokenToggle = requireElement("token-toggle") as HTMLButtonElement;
+const tokenForm = requireElement("token-form");
+
+const CONNECT_NEEDS_URL_HINT = "Save the backend URL first.";
 
 let currentAction: StatusAction = null;
+let savedBackendUrl: string | null = null;
 
 function showStatus(state: ConnectionState): void {
   const view = getStatusView(state);
@@ -34,10 +40,17 @@ function showStatus(state: ConnectionState): void {
   tokenInput.placeholder = state.status === "connected" ? MASKED_TOKEN_PLACEHOLDER : "afa_tok_...";
 }
 
+function updateConnectAvailability(): void {
+  connectButton.disabled = savedBackendUrl === null;
+  requireElement("connect-error").textContent = savedBackendUrl === null ? CONNECT_NEEDS_URL_HINT : "";
+}
+
 function apply(response: StateResponse): void {
+  savedBackendUrl = response.backendUrl;
   if (response.backendUrl !== null) {
     urlInput.value = response.backendUrl;
   }
+  updateConnectAvailability();
   tokenInput.value = "";
   showStatus(response.state);
 }
@@ -83,6 +96,54 @@ async function saveUrl(event: SubmitEvent): Promise<void> {
   }
 }
 
+async function connectViaDashboard(): Promise<void> {
+  const url = validateBackendUrl(savedBackendUrl ?? "");
+  const errorLine = requireElement("connect-error");
+  errorLine.textContent = "";
+  if (!url.ok) {
+    errorLine.textContent = savedBackendUrl === null ? CONNECT_NEEDS_URL_HINT : url.reason;
+    return;
+  }
+  connectButton.disabled = true;
+  try {
+    // Must run straight from the click: Chrome only shows the prompt for a user gesture.
+    if (!(await requestHostAccess(url.permissionPattern))) {
+      errorLine.textContent = "Allow access to the backend when Chrome asks, then try again.";
+      return;
+    }
+    const response = await sendMessage({ type: "CONNECT_VIA_DASHBOARD" });
+    if (response.type === "CONNECT_FAILED") {
+      errorLine.textContent = response.message;
+      return;
+    }
+    showStatus({ status: "connecting" });
+  } catch (error) {
+    logger.error(`Dashboard connect failed: ${errorText(error)}`);
+    errorLine.textContent = "Could not open the dashboard. Try again.";
+  } finally {
+    connectButton.disabled = savedBackendUrl === null;
+  }
+}
+
+function toggleTokenForm(): void {
+  const open = tokenForm.hidden;
+  tokenForm.hidden = !open;
+  tokenToggle.setAttribute("aria-expanded", String(open));
+  tokenToggle.textContent = open ? "Hide token box" : "Paste a token instead";
+  if (open) {
+    tokenInput.focus();
+  }
+}
+
+async function refreshStatus(): Promise<void> {
+  try {
+    apply(await sendMessage({ type: "GET_STATUS" }));
+  } catch (error) {
+    logger.error(`Status check failed: ${errorText(error)}`);
+    showStatus({ status: "error", kind: "unknown", message: "The extension did not answer." });
+  }
+}
+
 async function useToken(event: SubmitEvent): Promise<void> {
   event.preventDefault();
   clearErrors();
@@ -124,17 +185,26 @@ async function runStatusAction(): Promise<void> {
 
 async function init(): Promise<void> {
   urlInput.placeholder = BACKEND_URL_PLACEHOLDER;
-  try {
-    apply(await sendMessage({ type: "GET_STATUS" }));
-  } catch (error) {
-    logger.error(`Status check failed: ${errorText(error)}`);
-    showStatus({ status: "error", kind: "unknown", message: "The extension did not answer." });
-  }
+  updateConnectAvailability();
+  await refreshStatus();
 }
 
 applyTheme();
 requireElement("url-form").addEventListener("submit", (event) => void saveUrl(event as SubmitEvent));
 requireElement("token-form").addEventListener("submit", (event) => void useToken(event as SubmitEvent));
+connectButton.addEventListener("click", () => void connectViaDashboard());
+tokenToggle.addEventListener("click", toggleTokenForm);
+chrome.runtime.onMessage.addListener((message: unknown) => {
+  if (!isConnectResultBroadcast(message)) {
+    return false;
+  }
+  if (message.state === null) {
+    void refreshStatus();
+  } else {
+    showStatus(message.state);
+  }
+  return false;
+});
 statusAction.addEventListener("click", () => void runStatusAction());
 urlInput.addEventListener("input", () => {
   banner.hidden = true;

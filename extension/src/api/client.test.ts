@@ -375,3 +375,37 @@ describe("key conversion helpers", () => {
     });
   });
 });
+
+describe("exchangeConnectCode", () => {
+  const EXCHANGE = { token: "af_x", token_id: "t1", user: { id: "u1", email: "a@b.c" } };
+
+  it("posts the code without any Authorization header and camelizes the answer", async () => {
+    const fetchFn = vi.fn(async () => json(200, EXCHANGE));
+    const result = await createApiClient(fetchFn as unknown as typeof fetch).exchangeConnectCode(
+      "https://b",
+      "cx_1",
+    );
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://b/api/extension/connect/exchange");
+    expect(init.body).toBe(JSON.stringify({ code: "cx_1" }));
+    expect(init.headers as Record<string, string>).not.toHaveProperty("Authorization");
+    expect(result).toEqual({ token: "af_x", tokenId: "t1", user: { id: "u1", email: "a@b.c" } });
+  });
+
+  it("surfaces 400 and 429 with their status and refuses remote http", async () => {
+    const bad = createApiClient((async () => json(400, { error: { code: "invalid_code" } })) as typeof fetch);
+    await expect(bad.exchangeConnectCode("https://b", "cx_1")).rejects.toMatchObject({ status: 400 });
+    const limited = createApiClient((async () => json(429, {})) as typeof fetch);
+    await expect(limited.exchangeConnectCode("https://b", "cx_1")).rejects.toMatchObject({ status: 429 });
+    await expect(bad.exchangeConnectCode("http://remote.example.com", "cx_1")).rejects.toMatchObject({
+      kind: "insecure_url",
+    });
+  });
+
+  it("rejects a malformed success body", async () => {
+    const client = createApiClient((async () => json(200, { token: "" })) as typeof fetch);
+    await expect(client.exchangeConnectCode("https://b", "cx_1")).rejects.toMatchObject({
+      kind: "invalid_response",
+    });
+  });
+});

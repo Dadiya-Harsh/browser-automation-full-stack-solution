@@ -13,6 +13,7 @@ import { NavLink } from "react-router-dom";
 import { useHealth } from "../../api/hooks/useHealth";
 import { usePausedRunsCount } from "../../api/hooks/useOverview";
 import { cn } from "../../lib/cn";
+import { WORKSPACE_NAME } from "../../lib/workspace";
 import { SidebarHealthCard } from "./SidebarHealthCard";
 
 type NavItem = {
@@ -61,7 +62,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
           </div>
           <div className="min-w-0">
             <p className="truncate text-base font-semibold text-fg">AutoFill Agent</p>
-            <p className="truncate text-xs text-fg-subtle">Demo workspace</p>
+            <p className="truncate text-xs text-fg-subtle">{WORKSPACE_NAME}</p>
           </div>
         </div>
 

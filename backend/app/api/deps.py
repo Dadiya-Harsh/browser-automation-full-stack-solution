@@ -11,6 +11,7 @@ from app.core.rate_limit import SlidingWindowLimiter
 from app.models import ApiToken, User
 from app.services import auth as auth_service
 from app.services import tokens as tokens_service
+from app.services.connect_codes import ConnectCodeStore
 
 
 def get_engine(request: Request) -> AsyncEngine:
@@ -23,6 +24,23 @@ def get_app_settings() -> Settings:
 
 def get_login_limiter(request: Request) -> SlidingWindowLimiter:
     return cast(SlidingWindowLimiter, request.app.state.login_limiter)
+
+
+def get_connect_codes(request: Request) -> ConnectCodeStore:
+    return cast(ConnectCodeStore, request.app.state.connect_codes)
+
+
+def get_connect_limiter(
+    request: Request, settings: Annotated[Settings, Depends(get_app_settings)]
+) -> SlidingWindowLimiter:
+    """Built on first use because its limits come from settings, which create_app doesn't read."""
+    limiter = getattr(request.app.state, "connect_limiter", None)
+    if limiter is None:
+        limiter = SlidingWindowLimiter(
+            settings.connect_exchange_attempt_limit, settings.connect_exchange_window_seconds
+        )
+        request.app.state.connect_limiter = limiter
+    return cast(SlidingWindowLimiter, limiter)
 
 
 async def get_db(

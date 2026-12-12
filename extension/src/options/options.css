@@ -101,6 +101,53 @@ label {
   font-weight: 600;
 }
 
+.connect-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.connect-hint {
+  margin-top: 0;
+}
+
+.card .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--ac);
+  border-color: var(--ac);
+  color: #fff;
+}
+
+.card .btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.link-button {
+  margin: 14px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acfg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.token-box[hidden] {
+  display: none;
+}
+
 .token-box {
   padding: 20px;
   border: 1px dashed var(--bd2);

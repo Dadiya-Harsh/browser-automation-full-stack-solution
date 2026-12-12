@@ -27,6 +27,7 @@ class ErrorCode(StrEnum):
     UNSUPPORTED_FILE_TYPE = "unsupported_file_type"
     VALIDATION_ERROR = "validation_error"
     RATE_LIMITED = "rate_limited"
+    INVALID_CODE = "invalid_code"
     AI_PROVIDER_ERROR = "ai_provider_error"
     INTERNAL_ERROR = "internal_error"
 

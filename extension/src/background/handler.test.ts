@@ -4,6 +4,7 @@ import { ApiError, type ApiClient, type Me } from "../api/client";
 import { isMessage, type FillResponse, type ScanAndMapResponse, type StateResponse } from "../messages";
 import type { Config, Storage } from "../storage";
 import type { ContentMessage, MapResponse, ScanResult, ScannedField } from "../types/forms";
+import type { ConnectStartDeps, PendingConnect, PendingStore } from "./connectFlow";
 import { handleMessage, type HandlerDeps } from "./handler";
 import { evaluateTabUrl, type TabBridge } from "./tabBridge";
 
@@ -123,6 +124,7 @@ function makeDeps(
   };
   const api: ApiClient = {
     getMe: vi.fn(async () => ME),
+    exchangeConnectCode: vi.fn(async () => ({ token: SECRET, tokenId: "t1", user: ME.user })),
     getProfiles: vi.fn(async () => [{ id: "p1", name: "Rahul", type: "candidate", fieldCount: 10, lastUsedAt: null }]),
     getDocuments: vi.fn(async () => [
       {
@@ -175,14 +177,34 @@ function makeDeps(
     }),
     ...overrides.tabBridge,
   };
+  const hasHostPermission = overrides.hasHostPermission ?? (async () => true);
+  let pendingValue: PendingConnect | null = null;
+  const pending: PendingStore = {
+    get: async () => pendingValue,
+    set: vi.fn(async (value: PendingConnect) => {
+      pendingValue = value;
+    }),
+    clear: async () => {
+      pendingValue = null;
+    },
+  };
+  const connect: ConnectStartDeps = {
+    storage,
+    pending,
+    hasHostPermission,
+    openTab: vi.fn(async () => 77),
+    deviceName: () => "Chrome on Win32",
+    now: () => 1_000,
+  };
   const deps: HandlerDeps = {
     storage,
     api,
     tabBridge,
-    hasHostPermission: overrides.hasHostPermission ?? (async () => true),
+    hasHostPermission,
     openPanel: overrides.openPanel ?? (async () => undefined),
+    connect,
   };
-  return { deps, storage, api, tabBridge };
+  return { deps, storage, api, tabBridge, connect, pending };
 }
 
 const stateOf = (response: unknown) => (response as StateResponse).state;
@@ -848,4 +870,54 @@ describe("isMessage", () => {
     { type: "HOVER_FIELD", expectedTabId: 1, expectedUrl: "https://e", items: "nope", hoveredFieldId: null },
     { type: "CLEAR_OVERLAYS" },
   ])("rejects %j", (value) => expect(isMessage(value)).toBe(false));
+});
+
+describe("CONNECT_VIA_DASHBOARD", () => {
+  const message = { type: "CONNECT_VIA_DASHBOARD" } as const;
+
+  it("opens the dashboard connect page with the device name and stores the pending tab", async () => {
+    const { deps, connect, pending } = makeDeps({ backendUrl: "https://dash.example.com" });
+    const response = await handleMessage(message, deps);
+    expect(response).toEqual({ type: "CONNECT_STARTED" });
+    expect(connect.openTab).toHaveBeenCalledWith(
+      "https://dash.example.com/connect-extension?device=Chrome+on+Win32",
+    );
+    expect(await pending.get()).toEqual({
+      tabId: 77,
+      origin: "https://dash.example.com",
+      startedAt: 1_000,
+      deviceName: "Chrome on Win32",
+    });
+  });
+
+  it("rejects without a saved backend URL", async () => {
+    const { deps, connect } = makeDeps();
+    expect(await handleMessage(message, deps)).toMatchObject({ type: "CONNECT_FAILED", kind: "no_url" });
+    expect(connect.openTab).not.toHaveBeenCalled();
+  });
+
+  it("rejects an insecure saved URL", async () => {
+    const { deps } = makeDeps({ backendUrl: "http://dash.example.com" });
+    expect(await handleMessage(message, deps)).toMatchObject({ kind: "invalid_url" });
+  });
+
+  it("rejects without the host permission", async () => {
+    const { deps, connect } = makeDeps(
+      { backendUrl: "https://dash.example.com" },
+      { hasHostPermission: async () => false },
+    );
+    expect(await handleMessage(message, deps)).toMatchObject({ kind: "permission" });
+    expect(connect.openTab).not.toHaveBeenCalled();
+  });
+
+  it("fails cleanly when Chrome returns no tab id", async () => {
+    const { deps, connect, pending } = makeDeps({ backendUrl: "https://dash.example.com" });
+    vi.mocked(connect.openTab).mockResolvedValueOnce(undefined);
+    expect(await handleMessage(message, deps)).toMatchObject({ kind: "open_failed" });
+    expect(await pending.get()).toBeNull();
+  });
+
+  it("is a valid message", () => {
+    expect(isMessage(message)).toBe(true);
+  });
 });

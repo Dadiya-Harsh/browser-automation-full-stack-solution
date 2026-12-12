@@ -43,13 +43,26 @@
 
       <section class="section">
         <h2>Sign in</h2>
-        <form id="token-form" class="token-box" novalidate>
+        <div class="connect-row">
+          <button type="button" class="btn btn-primary" id="connect-button" aria-describedby="connect-help connect-error">
+            Connect
+            <svg class="btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9v3.5a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1H7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <p class="hint connect-hint" id="connect-help">Opens your dashboard to approve this browser.</p>
+        </div>
+        <p class="error" id="connect-error" role="alert"></p>
+        <button type="button" class="link-button" id="token-toggle" aria-expanded="false" aria-controls="token-form">
+          Paste a token instead
+        </button>
+        <form id="token-form" class="token-box" novalidate hidden>
           <label for="token">Access token</label>
           <div class="input-row">
             <input class="field mono" id="token" type="password" autocomplete="off" spellcheck="false" placeholder="afa_tok_..." aria-describedby="token-help token-error" />
             <button type="submit" class="btn" id="use-token-button">Use token</button>
           </div>
-          <p class="hint" id="token-help">Create one in your dashboard under the Extension page.</p>
+          <p class="hint" id="token-help">Create one in your dashboard under Settings → Access tokens.</p>
           <p class="error" id="token-error" role="alert"></p>
         </form>
       </section>

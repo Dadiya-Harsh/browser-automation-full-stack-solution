@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = Field(default=720, ge=1)
     # Browsers drop Secure cookies on plain http, so this stays off for localhost.
     cookie_secure: bool = False
+    # Origin the dashboard is served from (e.g. http://localhost:8080). Empty means "same host as
+    # the request", which suits the nginx setup where the dashboard proxies /api.
+    dashboard_origin: str = ""
+    # "Connect extension" code exchange: failed attempts allowed per client in the window.
+    connect_exchange_attempt_limit: int = Field(default=10, ge=1)
+    connect_exchange_window_seconds: float = Field(default=60.0, gt=0)
     # The demo account has a public password, so it is created only when this is turned on.
     seed_demo_user: bool = False
 

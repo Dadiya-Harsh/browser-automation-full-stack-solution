@@ -48,7 +48,12 @@ def generate_token() -> str:
     return TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_SECRET_BYTES)
 
 
-async def create_token(session: AsyncSession, user: User, body: TokenCreate) -> TokenCreated:
+async def create_token(
+    session: AsyncSession,
+    user: User,
+    body: TokenCreate,
+    source: TokenSource = TokenSource.MANUAL,
+) -> TokenCreated:
     token = generate_token()
     row = ApiToken(
         user_id=user.id,
@@ -56,7 +61,7 @@ async def create_token(session: AsyncSession, user: User, body: TokenCreate) -> 
         prefix=token[:DISPLAY_PREFIX_LENGTH],
         token_hash=hash_token(token),
         scopes=list(DEFAULT_SCOPES),
-        created_via=TokenSource.MANUAL,
+        created_via=source,
     )
     session.add(row)
     await session.commit()

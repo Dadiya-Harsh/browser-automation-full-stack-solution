@@ -104,6 +104,9 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `PORTAL_PORT` | no | `8090` | Mock portal port on your machine |
 | `JWT_EXPIRE_MINUTES` | no | `720` | Dashboard session lifetime (cookie and token) |
 | `COOKIE_SECURE` | no | `false` | Set `true` behind HTTPS so the session cookie is never sent over http |
+| `DASHBOARD_ORIGIN` | no | empty | Origin the dashboard is served from, e.g. `http://localhost:8080`. `POST /extension/connect/approve` rejects a request whose `Origin` or `Referer` is present and differs. Empty compares the hostname with the request's `Host` |
+| `CONNECT_EXCHANGE_ATTEMPT_LIMIT` | no | `10` | Failed `POST /extension/connect/exchange` attempts allowed per client IP in the window before `429 rate_limited` |
+| `CONNECT_EXCHANGE_WINDOW_SECONDS` | no | `60` | Length of that window in seconds |
 | `SEED_DEMO_USER` | no | `true` | Creates the public demo admin (`demo@autofill.local`) on start. `.env.example` turns it on for local use; the default is off, so keep it off on any public deployment |
 | `LOG_LEVEL` | no | `INFO` | Backend and worker log level |
 | `ARTIFACTS_DIR` | no | `/data/artifacts` | Where uploaded documents are stored. The default is the Compose `artifacts` volume mount, so leave it unset there |

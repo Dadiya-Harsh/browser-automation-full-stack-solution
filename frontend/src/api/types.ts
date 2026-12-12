@@ -417,3 +417,13 @@ export type ExtensionStatusRead = {
   active_tokens: number;
   last_seen_at: string | null;
 };
+
+export type ConnectApproveRequest = {
+  device_name: string;
+};
+
+export type ConnectApproveResponse = {
+  code: string;
+  expires_at: string;
+  redirect_url: string;
+};

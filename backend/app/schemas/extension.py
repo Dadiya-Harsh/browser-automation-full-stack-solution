@@ -18,6 +18,7 @@ from app.schemas.extraction import Confidence
 from app.schemas.mappings import MappingMethod, MappingResultStatus, MappingSource
 
 MAX_TOKEN_NAME_LENGTH = 100
+MAX_CONNECT_CODE_LENGTH = 200
 MAX_MAP_FIELDS = 150
 MAX_FIELD_OPTIONS = 200
 MAX_FIELD_TEXT_CHARS = 200
@@ -106,6 +107,23 @@ class TokenCreate(BaseModel):
     ]
 
 
+class ConnectApproveRequest(BaseModel):
+    device_name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TOKEN_NAME_LENGTH),
+    ]
+
+
+class ConnectApproved(BaseModel):
+    code: str
+    expires_at: datetime
+    redirect_url: str
+
+
+class ConnectExchangeRequest(BaseModel):
+    code: Annotated[str, StringConstraints(min_length=1, max_length=MAX_CONNECT_CODE_LENGTH)]
+
+
 class TokenRead(BaseModel):
     """Has no token or hash field of any kind, so a secret can't be serialized by accident."""
 
@@ -150,6 +168,12 @@ class ExtensionTokenInfo(BaseModel):
     id: uuid.UUID
     name: str
     scopes: list[str]
+
+
+class ConnectExchanged(BaseModel):
+    token: str
+    token_id: uuid.UUID
+    user: ExtensionUser
 
 
 class ExtensionMe(BaseModel):

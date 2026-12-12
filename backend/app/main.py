@@ -25,6 +25,7 @@ from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.db import create_engine
 from app.services.auth import create_login_limiter, seed_demo_user
+from app.services.connect_codes import ConnectCodeStore
 from app.services.crypto import CryptoError
 from app.services.seed_demo import seed_demo_workflow
 
@@ -72,6 +73,7 @@ def create_app() -> FastAPI:
         openapi_url=f"{API_PREFIX}/openapi.json",
     )
     app.state.login_limiter = create_login_limiter()
+    app.state.connect_codes = ConnectCodeStore()
     register_error_handlers(app)
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(auth.router, prefix=API_PREFIX)

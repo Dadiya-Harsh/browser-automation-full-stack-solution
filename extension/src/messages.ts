@@ -24,6 +24,7 @@ export type FillFieldTargetInput = {
 export type Message =
   | { type: "CONNECT"; backendUrl: string; token: string }
   | { type: "SAVE_BACKEND_URL"; backendUrl: string }
+  | { type: "CONNECT_VIA_DASHBOARD" }
   | { type: "DISCONNECT" }
   | { type: "GET_STATUS" }
   | { type: "OPEN_PANEL"; windowId: number }
@@ -66,6 +67,21 @@ export type StateResponse = {
   state: ConnectionState;
   backendUrl: string | null;
 };
+
+export type ConnectStartResponse =
+  | { type: "CONNECT_STARTED" }
+  | {
+      type: "CONNECT_FAILED";
+      kind: "no_url" | "invalid_url" | "permission" | "open_failed";
+      message: string;
+    };
+
+// Sent by the background when the dashboard flow ends. A null state means "ask again with GET_STATUS".
+export type ConnectResultBroadcast = { type: "CONNECT_RESULT"; state: ConnectionState | null };
+
+export function isConnectResultBroadcast(value: unknown): value is ConnectResultBroadcast {
+  return isObject(value) && value.type === "CONNECT_RESULT" && (value.state === null || isObject(value.state));
+}
 
 export type OpenPanelResponse = { type: "OPENED" } | { type: "OPEN_FAILED"; message: string };
 
@@ -133,6 +149,7 @@ export type AckResponse = { type: "OK" };
 type ResponseMap = {
   CONNECT: StateResponse;
   SAVE_BACKEND_URL: StateResponse;
+  CONNECT_VIA_DASHBOARD: ConnectStartResponse;
   DISCONNECT: StateResponse;
   GET_STATUS: StateResponse;
   OPEN_PANEL: OpenPanelResponse;
@@ -164,6 +181,7 @@ export function isMessage(value: unknown): value is Message {
       return typeof value.backendUrl === "string";
     case "OPEN_PANEL":
       return typeof value.windowId === "number";
+    case "CONNECT_VIA_DASHBOARD":
     case "DISCONNECT":
     case "GET_STATUS":
     case "GET_ACTIVE_TAB":
