@@ -132,6 +132,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `WORKER_SHUTDOWN_GRACE_SECONDS` | no | `30` | How long a stopping worker waits for in-flight runs before failing them |
 | `SCHEDULE_RESYNC_INTERVAL_SECONDS` | no | `60` | How often the worker re-reads workflow cron schedules |
 | `PUBLIC_URL` | no | `http://localhost:8080` | Used in extension connect links. Not read yet |
+| `VITE_API_BASE_URL` | no | `/api` | Optional Vite build-time API base URL override for the dashboard |
 
 ## Install the Chrome extension
 

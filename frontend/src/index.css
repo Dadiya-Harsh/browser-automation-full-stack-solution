@@ -1,3 +1,73 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --bg: #fafafa;
+  --panel: #ffffff;
+  --sub: #f4f4f5;
+  --bd: #e4e4e7;
+  --bd2: #d4d4d8;
+  --fg: #18181b;
+  --fg2: #52525b;
+  --fg3: #71717a;
+  --acc: #2563eb;
+  --accH: #1d4ed8;
+  --accT: #1d4ed8;
+  --accS: #eff6ff;
+  --okT: #15803d;
+  --okS: #f0fdf4;
+  --okB: #bbf7d0;
+  --erSolid: #dc2626;
+  --erT: #b91c1c;
+  --erS: #fef2f2;
+  --erB: #fecaca;
+  --heT: #6d28d9;
+  --heS: #f5f3ff;
+  --heB: #ddd6fe;
+  --paSolid: #d97706;
+  --paT: #b45309;
+  --paS: #fffbeb;
+  --paB: #fde68a;
+}
+
+.dark {
+  --bg: #09090b;
+  --panel: #111113;
+  --sub: #1c1c1f;
+  --bd: #27272a;
+  --bd2: #3f3f46;
+  --fg: #fafafa;
+  --fg2: #a1a1aa;
+  --fg3: #8e8e96;
+  --acc: #2563eb;
+  --accH: #3b82f6;
+  --accT: #60a5fa;
+  --accS: rgb(59 130 246 / 0.14);
+  --okT: #4ade80;
+  --okS: rgb(34 197 94 / 0.12);
+  --okB: rgb(34 197 94 / 0.3);
+  --erSolid: #dc2626;
+  --erT: #f87171;
+  --erS: rgb(239 68 68 / 0.12);
+  --erB: rgb(239 68 68 / 0.32);
+  --heT: #a78bfa;
+  --heS: rgb(139 92 246 / 0.14);
+  --heB: rgb(139 92 246 / 0.35);
+  --paSolid: #d97706;
+  --paT: #fbbf24;
+  --paS: rgb(245 158 11 / 0.12);
+  --paB: rgb(245 158 11 / 0.35);
+}
+
+@layer base {
+  body {
+    background-color: var(--bg);
+    color: var(--fg);
+    font-family: Inter, system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}

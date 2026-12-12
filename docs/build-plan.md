@@ -153,9 +153,9 @@ Order: `pruner` ∥ `guards-breaker` → `healer` → `heals-api`.
 
 ## Phase 7 — Dashboard
 
-- [ ] **dashboard-shell**: router, layout + sidebar, typed API client, TanStack Query, auth pages, toasts, status badge styles (can start right after Phase 1)
-- [ ] **dashboard-data** ∥: profiles & documents (upload, review extracted fields, save), credentials (after Phase 3)
-- [ ] **dashboard-workflows** ∥: workflows list + step editor (after `workflows-api`)
+- [x] **dashboard-shell**: router, layout + sidebar, typed API client, TanStack Query, auth pages, toasts, status badge styles (can start right after Phase 1)
+- [x] **dashboard-data** ∥: profiles & documents (upload, review extracted fields, save), credentials (after Phase 3)
+- [x] **dashboard-workflows** ∥: workflows list + step editor (after `workflows-api`)
 - [ ] **dashboard-runs**: overview, runs list, run detail timeline, step tabs (screenshot, heal diff, pruned DOM), live view + takeover buttons, heal history (after Phases 4–6)
 - [ ] **dashboard-settings-extension**: settings page; extension page (download, connection status, tokens, mapping logs; after Phase 8 backend parts)
 
