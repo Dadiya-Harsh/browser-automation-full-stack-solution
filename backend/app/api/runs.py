@@ -11,7 +11,8 @@ from app.config import Settings
 from app.core.pagination import Page, PageParamsDep
 from app.models import User
 from app.models.enums import RunTrigger
-from app.schemas.runs import DownloadList, RunDetail, RunRead
+from app.schemas.heals import PrunedDomRead
+from app.schemas.runs import DownloadList, RunDetail, RunRead, RunStepDetail
 from app.services import runs as run_service
 
 router = APIRouter(tags=["runs"])
@@ -104,6 +105,24 @@ async def download_run_file(
         content_disposition_type="attachment",
         headers=NOSNIFF,
     )
+
+
+@router.get("/run-steps/{step_id}", response_model=RunStepDetail, status_code=status.HTTP_200_OK)
+async def read_run_step(
+    step_id: uuid.UUID, _user: CurrentUser, session: SessionDep
+) -> RunStepDetail:
+    return await run_service.get_step_detail(session, step_id)
+
+
+@router.get(
+    "/run-steps/{step_id}/pruned-dom",
+    response_model=PrunedDomRead,
+    status_code=status.HTTP_200_OK,
+)
+async def read_pruned_dom(
+    step_id: uuid.UUID, _user: CurrentUser, session: SessionDep, settings: SettingsDep
+) -> PrunedDomRead:
+    return await run_service.pruned_dom(session, settings.artifacts_dir, step_id)
 
 
 @router.get("/run-steps/{step_id}/screenshot", response_model=None, status_code=status.HTTP_200_OK)

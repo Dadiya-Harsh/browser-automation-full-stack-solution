@@ -47,6 +47,31 @@ def dom_file(run_dir: Path, step_order: int) -> Path:
     return run_dir / f"step-{step_order}-dom.html"
 
 
+def pruned_file(run_dir: Path, step_order: int, variant: str = "") -> Path:
+    """The selector heal's list is the step's main one; other lists get a `variant` suffix."""
+    suffix = f"-{variant}" if variant else ""
+    return run_dir / f"step-{step_order}-pruned{suffix}.json"
+
+
+async def save_pruned(
+    run_dir: Path,
+    step_order: int,
+    lines: list[str],
+    token_estimate: int,
+    secrets: set[str],
+    variant: str = "",
+) -> str | None:
+    """The numbered list the AI saw, in the shape `GET /run-steps/{id}/pruned-dom` returns."""
+    path = pruned_file(run_dir, step_order, variant)
+    body = {"token_estimate": token_estimate, "element_count": len(lines), "lines": lines}
+    try:
+        await _write_text(path, mask_secrets(json.dumps(body, ensure_ascii=False), secrets))
+    except OSError:
+        logger.error("could not save the pruned DOM", exc_info=True)
+        return None
+    return str(path)
+
+
 async def _write_text(path: Path, text: str) -> None:
     def write() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

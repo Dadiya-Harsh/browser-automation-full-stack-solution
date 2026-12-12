@@ -16,7 +16,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
-from app.engine import artifacts, browser
+from app.engine import artifacts, browser, guards
+from app.engine.healer import AiHealer
 from app.engine.queue import CANCELLED_BY_USER, WORKER_STOPPED, SessionFactory
 from app.engine.step_types import RunState
 from app.engine.steps import StepContext, StepExecutor, StepResult, execute_step
@@ -49,6 +50,8 @@ class RunOutcome:
     status: RunStatus
     error: str | None = None
     trace: str | None = None
+    # The step that failed the run, for the circuit breaker. None for non-step failures.
+    failed_step_id: uuid.UUID | None = None
 
 
 @dataclass
@@ -114,7 +117,12 @@ async def _load_plan(session: AsyncSession, run: Run, artifacts_dir: Path) -> _P
 
 
 async def _record_step(
-    factory: SessionFactory, run: Run, step: WorkflowStep, result: StepResult, duration_ms: int
+    factory: SessionFactory,
+    run: Run,
+    step: WorkflowStep,
+    result: StepResult,
+    duration_ms: int,
+    ai_calls: int = 0,
 ) -> None:
     """Written as soon as the step finishes so a crash keeps the steps already done."""
     async with factory() as session, session.begin():
@@ -136,6 +144,8 @@ async def _record_step(
                 page_url=result.page_url,
                 screenshot_path=result.screenshot_path,
                 dom_path=result.dom_path,
+                pruned_dom_path=result.pruned_dom_path,
+                heal_id=result.heal_id,
             )
         )
         session.add_all(
@@ -151,6 +161,7 @@ async def _record_step(
         stored = await session.get(Run, run.id)
         if stored is not None:
             stored.current_step = step.order
+            stored.ai_calls = ai_calls
 
 
 async def _is_cancelled(factory: SessionFactory, run_id: uuid.UUID) -> bool:
@@ -173,6 +184,22 @@ def login_block(steps: list[WorkflowStep]) -> frozenset[int]:
     return frozenset(block)
 
 
+async def _execute_within_deadline(
+    executor: StepExecutor, context: StepContext, guard: guards.RunGuard
+) -> StepResult:
+    """Run one step, but never past the run's remaining time."""
+    deadline = asyncio.timeout(guard.remaining_seconds())
+    try:
+        async with deadline:
+            return await executor(context)
+    except TimeoutError:
+        if not deadline.expired():
+            raise
+        raise guards.GuardViolation(
+            guards.REASON_MAX_RUN_TIME, "run exceeded its maximum run time"
+        ) from None
+
+
 async def _run_steps(
     factory: SessionFactory,
     run: Run,
@@ -186,12 +213,17 @@ async def _run_steps(
     tolerant_steps: frozenset[int],
 ) -> RunOutcome:
     loop = asyncio.get_running_loop()
+    healer = AiHealer(factory, settings)
     plan_steps = {step.order: step for step in plan.steps}
     for step in plan.steps:
         if should_stop():
             return RunOutcome(RunStatus.FAILED, WORKER_STOPPED)
         if await _is_cancelled(factory, run.id):
             return RunOutcome(RunStatus.CANCELLED, CANCELLED_BY_USER)
+        try:
+            state.guard.start_step()
+        except guards.GuardViolation as violation:
+            return RunOutcome(RunStatus.FAILED, violation.reason)
         started = loop.time()
         context = StepContext(
             run.id,
@@ -206,11 +238,24 @@ async def _run_steps(
             state=state,
             plan_steps=plan_steps,
             session_tolerant=step.order in tolerant_steps,
+            healer=healer,
         )
-        result = await executor(context)
-        await _record_step(factory, run, step, result, int((loop.time() - started) * 1000))
+        try:
+            result = await _execute_within_deadline(executor, context, state.guard)
+        except guards.GuardViolation as violation:
+            # A limit hit mid-step still leaves a failed run_steps row for that step. Only an
+            # exhausted heal budget counts against the step for the breaker; the clock does not.
+            failed = StepResult(status=StepStatus.FAILED, error=violation.reason)
+            elapsed = int((loop.time() - started) * 1000)
+            await _record_step(factory, run, step, failed, elapsed, state.ai_calls)
+            blamed = step.id if isinstance(violation, guards.HealBudgetExhausted) else None
+            return RunOutcome(RunStatus.FAILED, violation.reason, failed_step_id=blamed)
+        elapsed = int((loop.time() - started) * 1000)
+        await _record_step(factory, run, step, result, elapsed, state.ai_calls)
         if result.status == StepStatus.FAILED:
-            return RunOutcome(RunStatus.FAILED, _short(result.error or "step_failed"))
+            return RunOutcome(
+                RunStatus.FAILED, _short(result.error or "step_failed"), failed_step_id=step.id
+            )
     return RunOutcome(RunStatus.SUCCESS)
 
 
@@ -259,8 +304,14 @@ async def _finish_context(
 
 
 async def _finalize(
-    factory: SessionFactory, run: Run, outcome: RunOutcome, credential: Credential | None
+    factory: SessionFactory,
+    run: Run,
+    outcome: RunOutcome,
+    credential: Credential | None,
+    breaker_threshold: int | None = None,
 ) -> None:
+    """Write the final status and, in the same transaction, the breaker counters, so a crash
+    cannot leave a finished run uncounted."""
     async with factory() as session, session.begin():
         stored = await session.get(Run, run.id)
         if stored is not None:
@@ -275,6 +326,18 @@ async def _finalize(
             stored_credential = await session.get(Credential, credential.id)
             if stored_credential is not None:
                 stored_credential.last_used_at = func.now()
+        if breaker_threshold is not None and run.workflow_id is not None:
+            await guards.apply_run_result(
+                session,
+                run.workflow_id,
+                failed_step_id=outcome.failed_step_id,
+                threshold=breaker_threshold,
+            )
+
+
+def _counts_for_breaker(outcome: RunOutcome) -> bool:
+    """Stops, cancels and limit hits are not the step's fault; successes and step failures are."""
+    return outcome.status == RunStatus.SUCCESS or outcome.failed_step_id is not None
 
 
 def _session_failed(outcome: RunOutcome) -> bool:
@@ -342,13 +405,20 @@ async def execute_run(
         outcome = RunOutcome(RunStatus.FAILED, WORKFLOW_MISSING)
         await _finalize(factory, run, outcome, None)
         return outcome
+    try:
+        guards.ensure_runnable(plan.workflow)
+    except guards.GuardViolation as violation:
+        outcome = RunOutcome(RunStatus.FAILED, violation.reason)
+        await _finalize(factory, run, outcome, None)
+        return outcome
+    settings = settings or get_settings()
 
     state_file = (
         browser.session_path(artifacts_dir, plan.credential.id) if plan.credential else None
     )
     saved_state = await _load_session(factory, plan.credential, state_file, artifacts_dir)
     tolerant_steps = login_block(plan.steps) if saved_state is not None else frozenset()
-    run_state = RunState()
+    run_state = RunState(guard=guards.RunGuard.from_settings(settings))
     outcome = RunOutcome(RunStatus.FAILED, "internal_error")
     cancelled: asyncio.CancelledError | None = None
     context: BrowserContext | None = None
@@ -364,7 +434,7 @@ async def execute_run(
             page,
             executor,
             should_stop,
-            settings or get_settings(),
+            settings,
             artifacts_dir,
             run_state,
             tolerant_steps,
@@ -390,7 +460,8 @@ async def execute_run(
         await asyncio.shield(_drop_session(factory, plan.credential, artifacts_dir))
     if outcome.status == RunStatus.SUCCESS and plan.credential and state_file:
         await _save_session_path(factory, plan.credential, state_file)
-    await asyncio.shield(_finalize(factory, run, outcome, plan.credential))
+    threshold = settings.breaker_failures_in_a_row if _counts_for_breaker(outcome) else None
+    await asyncio.shield(_finalize(factory, run, outcome, plan.credential, threshold))
     logger.info("run finished", extra={"run_id": str(run.id), "status": outcome.status.value})
     if cancelled is not None:
         raise cancelled

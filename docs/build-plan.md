@@ -103,7 +103,7 @@ Order: `workflows-api` → `worker-loop` → `actions`; `runs-api` ∥ with `act
 **Done when:** a seeded "Add candidate - mock portal" workflow passes on v1 with zero AI calls; a forced failure produces a screenshot + DOM; two runs at once don't share cookies.
 
 **Phase 4 status: done and verified end to end** (`e2e-verifier`, then the session and trace fix). Follow-ups carried forward, none blocking:
-- Compose doesn't forward the worker and action settings (`WORKER_*`, `ACTION_DEFAULT_TIMEOUT_MS`, `MODAL_DISMISS_TIMEOUT_MS`, `SESSION_LOGIN_PROBE_TIMEOUT_MS`, `PAGINATE_MAX_PAGES`, `SCHEDULE_RESYNC_INTERVAL_SECONDS`); only the defaults apply. Needs a compose edit (ask first).
+- Compose now forwards the worker and action settings (done with the Phase 5 compose edit).
 - `extract_table` rows are not stored (no column). Needs a schema change (ask first).
 - Deleting a credential leaves its session file on disk (`delete_credential` needs `settings`).
 - Credential host check compares hostname only, not port. `paginate` `repeat_steps` meaning is unconfirmed.
@@ -115,15 +115,31 @@ Order: `workflows-api` → `worker-loop` → `actions`; `runs-api` ∥ with `act
 
 ## Phase 5 — Self-healing
 
-- [ ] **pruner**: pure function: page snapshot → numbered element lines; ranking by step intent; token budget; unit tests from saved page fixtures
-- [ ] **healer**: prompt with untrusted-data wrapper; AI returns element number; selector built in code; verification (one match, visible, right type, confidence); save healed selector + fallback; `heal_events`
+- [x] **pruner**: pure function: page snapshot → numbered element lines; ranking by step intent; token budget; unit tests from saved page fixtures
+  - Carried to `healer`: wrap `PrunedPage.text` in the untrusted-data block; resolve a stable frame identity (the snapshot's `frame` is only an index; use the step's `frame_selector`); add a Playwright test for `collect_snapshot` on the mock portal.
+  - Carried to `security-pass` (Phase 10): match role tokens (`role~=`, plus `searchbox`, `spinbutton`); strip widget content from label, title and container text; decide whether to keep cross-origin frames (today they are included).
+- [x] **healer**: prompt with untrusted-data wrapper; AI returns element number; selector built in code; verification (one match, visible, right type, confidence); save healed selector + fallback; `heal_events`
   - **Modal mode:** when a popup blocks the step and the simple close fails, ask the AI which button closes it; click it; save it as a workflow `modal_handlers` entry so next runs close it with no AI; heal `kind: "modal"`
-- [ ] **guards-breaker** ∥ with `pruner`: heal budgets per step/run, max steps, max run time, circuit breaker, `POST /workflows/{id}/reset-breaker`
-- [ ] **heals-api**: heals list/detail with diff, rollback
+  - **Decision (credential steps stay strict):** a credential, password-field or submit heal needs a form anchor (the step's old selector or the previous step's form). With none, the heal is refused with the stored reason "no form to compare with, refusing a credential, password or submit" and the step fails. Plain fields without an anchor may still heal with a warning.
+  - **Hardening pass:** the model answering "no match" ends the heal with `heal_no_match` (not `heal_budget_exhausted`, which stays for real budget use); popup-only heals count in `healed_count` and keep their pruned list; page-supplied tag and CSS path are used only when they fit a strict grammar; the live element's host must equal the step's frame host; dismissal wording counts only when it leads the name, and every name (aria-label, visible text) is checked; `assert_text` falls back to a plain page-text check and otherwise fails with what the page shows; `wait_for` timeouts give a clear message.
+  - **Seed on existing installs:** the demo workflow is only created when absent, so an install seeded earlier keeps the old steps (phone step, `#success-message` only). Delete the "Add candidate - mock portal" workflow and restart the backend to reseed, or `docker compose down -v`.
+  - **assert_text drift is reported, not auto-healed:** a missing selector tries its fallbacks, then passes only if the text sits in a visible element, with a `passed on page text: selector ... not found` note on the step and a WARNING log; an element that is present with other text fails. The selector is not repaired or saved.
+- [x] **guards-breaker** ∥ with `pruner`: heal budgets per step/run, max steps, max run time, circuit breaker, `POST /workflows/{id}/reset-breaker`
+  - The breaker counts the same step failing in N runs in a row (per the engine rules), not any failed run.
+  - Heal budgets (`RunGuard.check_heal` / `record_heal`) are not called yet: `healer` must call them around each AI attempt. Exhaustion fails the run for now; Phase 6 turns it into a pause.
+  - Compose now forwards the worker, action, guard, heal and `PRUNER_*` settings (defaults match `config.py`).
+- [x] **heals-api**: heals list/detail with diff, rollback
 
 Order: `pruner` ∥ `guards-breaker` → `healer` → `heals-api`.
 
 **Done when:** v1 passes with 0 AI calls → switch to v2 → steps heal → rerun on v2 passes with 0 AI calls; "tricky popup" on → AI closes it once → rerun closes it with 0 AI calls; "injection text" on → healing still picks the right element and never types a credential into the wrong field; a bad AI answer is rejected and logged; the breaker trips after N failed runs.
+
+**Phase 5 status: done and verified end to end** (`e2e-verifier`, real Groq `openai/gpt-oss-120b`, main `895e8f4`): the unmodified seed passes on v1 with 0 AI calls, heals 12 steps on v2 and passes, the v2 rerun makes 0 AI calls; the tricky popup is closed once then by saved handler; injection text never reached the prompt and no secret appeared in rows, artifacts, traces or logs; rollback worked on real heals; the breaker tripped and reset. Follow-ups carried forward, none blocking:
+- Not exercised live: the Gemini fallback, a schema-invalid or wrong-element AI answer, a `heal_budget_exhausted` run with a real model, and the exact prompt text (it is not logged).
+- Each healed step waits the old selector's timeout (about 8 s) before the AI call, so a 12-heal run takes about 2.5 minutes; a rolled-back or fallback-saved selector hides a stale primary behind that delay each run.
+- `GET /run-steps/{id}` returns `error_detail: null` for a failed step although `error` is set; `POST /run` on a tripped workflow says "not active" without mentioning the breaker.
+- Credential and password steps heal only when an old selector still gives a form anchor; `assert_text` drift is reported, not healed.
+- Pruner and healer hardening deferred to `security-pass`: role tokens, widget text inside container text, cross-origin frames.
 
 ---
 

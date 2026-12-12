@@ -648,6 +648,12 @@ async def test_reset_breaker_clears_flags_and_counters(
     assert [s["consecutive_failures"] for s in detail["steps"]] == [0, 0]
 
 
+async def test_reset_breaker_of_a_missing_workflow_returns_404(client: httpx.AsyncClient) -> None:
+    response = await client.post(f"{WORKFLOWS}/{uuid.uuid4()}/reset-breaker")
+
+    assert response.status_code == 404
+
+
 async def test_endpoints_require_login(anon_client: httpx.AsyncClient) -> None:
     some_id = uuid.uuid4()
     responses = [

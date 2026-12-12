@@ -59,6 +59,24 @@ class Settings(BaseSettings):
     # Default and hard cap for pages a `paginate` step walks, whatever its own max_pages says.
     paginate_max_pages: int = Field(default=10, ge=1, le=1000)
 
+    # Run guards, checked in engine/guards.py. A heal is one AI attempt.
+    max_ai_attempts_per_step: int = Field(default=2, ge=0)
+    max_ai_attempts_per_run: int = Field(default=5, ge=0)
+    # Runs in a row in which the same step fails before the workflow is disabled and flagged.
+    breaker_failures_in_a_row: int = Field(default=3, ge=1)
+    max_steps_per_run: int = Field(default=200, ge=1)
+    max_run_minutes: float = Field(default=10.0, gt=0)
+
+    # An AI answer below this confidence is thrown away, whatever the model picked.
+    heal_min_confidence: float = Field(default=0.6, ge=0, le=1)
+
+    # DOM pruner (what the healer sends to the LLM). Tokens are estimated as characters / 4.
+    pruner_token_budget: int = Field(default=2500, ge=100)
+    # Visible text and labels are cut to this many characters per element.
+    pruner_max_text_chars: int = Field(default=60, ge=10)
+    # Hard cap on one rendered line, so a long attribute can't eat the budget.
+    pruner_max_line_chars: int = Field(default=240, ge=40)
+
     @property
     def database_url(self) -> URL:
         """Build the URL from parts so characters like `@` or `:` in the password stay safe.

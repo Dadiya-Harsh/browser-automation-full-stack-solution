@@ -7,7 +7,8 @@ from pydantic import SecretStr
 
 from app.config import Settings, get_settings
 from app.engine import actions, steps
-from app.engine.step_types import MASK, StepContext, StepFailure
+from app.engine.guards import RunGuard
+from app.engine.step_types import MASK, RunState, StepContext, StepFailure
 from app.engine.templates import mask_secrets, resolve_step
 from app.models import Credential, Profile, Workflow, WorkflowStep
 from app.models.enums import StepAction
@@ -177,7 +178,10 @@ def test_every_step_action_has_one_registered_function() -> None:
 
 
 def _context(step: WorkflowStep, settings: Settings, **options: Any) -> StepContext:
-    ctx = StepContext(uuid.uuid4(), _workflow(), step, cast(Any, None), settings=settings)
+    state = RunState(guard=RunGuard.from_settings(settings))
+    ctx = StepContext(
+        uuid.uuid4(), _workflow(), step, cast(Any, None), settings=settings, state=state
+    )
     ctx.resolved = _resolve(step, settings, None, None)
     ctx.resolved.options.update(options)
     return ctx

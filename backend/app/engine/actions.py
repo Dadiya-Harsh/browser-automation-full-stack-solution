@@ -9,11 +9,13 @@ schemas so validation and execution can't drift apart.
 import asyncio
 import dataclasses
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import FrameLocator, Locator, Page, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -33,6 +35,36 @@ UNCHECK_VALUES = frozenset({"", "false", "no", "0", "off"})
 TEXT_INPUT_TYPES = frozenset({"text", "email", "tel", ""})
 PASSWORD_INPUT_TYPE = "password"
 DOWNLOADS_SUBDIR = "downloads"
+ASSERT_SHOWN_CHARS = 200
+ASSERT_ON_PAGE_NOTE = "passed on page text"
+ASSERT_PREVIEW_CHARS = 255
+# One short read for each assert_text failure path, so a failing assertion costs one wait.
+ASSERT_READ_TIMEOUT_MS = 2000
+VISIBLE_TEXT_SCRIPT = """body => {
+  const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+  const view = body.ownerDocument.defaultView;
+  const verdicts = new Map();
+  const shown = (el) => {
+    if (!verdicts.has(el)) {
+      let ok = !skipped.has(el.tagName) && el.checkVisibility(
+        {opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true});
+      if (ok) {
+        const box = el.getBoundingClientRect();
+        ok = box.width > 0 && box.height > 0
+          && box.right + view.scrollX > 0 && box.bottom + view.scrollY > 0;
+      }
+      verdicts.set(el, ok);
+    }
+    return verdicts.get(el);
+  };
+  const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const parts = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement && shown(node.parentElement)) parts.push(node.nodeValue);
+  }
+  return parts.join(' ');
+}"""
+CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 ELEMENT_INFO_SCRIPT = (
     "el => ({tag: el.tagName.toLowerCase(), type: (el.getAttribute('type') || '').toLowerCase(),"
     " host: el.ownerDocument.location.hostname})"
@@ -57,7 +89,7 @@ def _passed(ctx: StepContext, **extra: Any) -> StepResult:
     )
 
 
-def _scope(ctx: StepContext) -> Page | FrameLocator:
+def scope(ctx: StepContext) -> Page | FrameLocator:
     frame = ctx.step.frame_selector or ctx.state.frame_selector
     return ctx.page.frame_locator(frame) if frame else ctx.page
 
@@ -65,7 +97,7 @@ def _scope(ctx: StepContext) -> Page | FrameLocator:
 def _locator(ctx: StepContext) -> Locator:
     if not ctx.selector:
         raise StepFailure("this step needs a selector", fatal=True)
-    return _scope(ctx).locator(ctx.selector)
+    return scope(ctx).locator(ctx.selector)
 
 
 def _require_value(ctx: StepContext) -> str:
@@ -148,8 +180,8 @@ async def _select_native(ctx: StepContext, locator: Locator, value: str, match: 
 
 
 async def _select_custom(ctx: StepContext, locator: Locator, value: str) -> None:
-    scope = _scope(ctx)
-    options = [scope.get_by_role(role, name=value, exact=True) for role in CUSTOM_OPTION_ROLES]  # type: ignore[arg-type]
+    area = scope(ctx)
+    options = [area.get_by_role(role, name=value, exact=True) for role in CUSTOM_OPTION_ROLES]  # type: ignore[arg-type]
     combined = options[0]
     for extra in options[1:]:
         combined = combined.or_(extra)
@@ -217,7 +249,12 @@ async def run_wait_for(ctx: StepContext) -> StepResult:
     state = ctx.options.get("state", DEFAULT_WAIT_STATE)
     if state not in WAIT_STATES:
         raise StepFailure("option 'state' is not a valid wait state", fatal=True)
-    await _locator(ctx).wait_for(state=cast(WaitState, state), timeout=ctx.timeout_ms)
+    try:
+        await _locator(ctx).wait_for(state=cast(WaitState, state), timeout=ctx.timeout_ms)
+    except PlaywrightTimeoutError as exc:
+        raise StepFailure(
+            f"wait_for timed out after {ctx.timeout_ms} ms: '{ctx.selector}' never became {state}"
+        ) from exc
     return _passed(ctx)
 
 
@@ -237,7 +274,9 @@ async def run_dismiss_modal(ctx: StepContext) -> StepResult:
         ctx.page, timeout_ms=ctx.settings.modal_dismiss_timeout_ms, hint=ctx.selector
     )
     if result.outcome == OUTCOME_FAILED:
-        raise StepFailure("a popup is open and could not be closed", fatal=True)
+        raise StepFailure(
+            "a popup is open and could not be closed", fatal=True, blocked_by_popup=True
+        )
     return _passed(ctx)
 
 
@@ -299,7 +338,7 @@ async def run_paginate(ctx: StepContext) -> StepResult:
     requested = ctx.options.get("max_pages")
     max_pages = min(requested, cap) if isinstance(requested, int) else cap
     repeat = [n for n in ctx.options.get("repeat_steps") or [] if isinstance(n, int)]
-    next_button = _scope(ctx).locator(next_selector).first
+    next_button = scope(ctx).locator(next_selector).first
     pages = 1
     while pages < max_pages and await _can_go_next(next_button):
         await next_button.click(timeout=ctx.timeout_ms)
@@ -308,15 +347,86 @@ async def run_paginate(ctx: StepContext) -> StepResult:
     return _passed(ctx, value_preview=f"{pages} pages")
 
 
+def _tidy(text: str) -> str:
+    """One line, control characters gone, cut short: safe to put in an error message."""
+    cleaned = CONTROL_CHARS.sub(" ", text)
+    return " ".join(cleaned.split())[:ASSERT_SHOWN_CHARS]
+
+
+async def _element_text(locator: Locator) -> str:
+    """The visible text of a selected element, one bounded read; "" when it cannot be read."""
+    try:
+        return _tidy(await locator.first.inner_text(timeout=ASSERT_READ_TIMEOUT_MS))
+    except PlaywrightError:
+        logger.debug("could not read the element text for an assert_text error")
+        return ""
+
+
+async def _visible_page_text(ctx: StepContext) -> str:
+    """Text of the page that a person could see, read once. Hidden, `opacity: 0`,
+    `visibility: hidden`, zero-size and off-screen elements are left out.
+
+    Limits: text pushed out of view by other means (a negative `text-indent`, a parent's
+    `overflow: hidden`, being covered by another element) still counts, and words split
+    across inline elements are joined with a space."""
+    try:
+        text = (
+            await scope(ctx)
+            .locator("body")
+            .evaluate(VISIBLE_TEXT_SCRIPT, timeout=ASSERT_READ_TIMEOUT_MS)
+        )
+        return str(text)
+    except PlaywrightError:
+        logger.debug("could not read the page text for an assert_text check")
+        return ""
+
+
+def _later_candidates(ctx: StepContext) -> bool:
+    """True when the step still has a fallback selector to try after the current one."""
+    candidates = [s for s in [ctx.step.selector, *ctx.step.fallback_selectors] if s]
+    if ctx.selector not in candidates:
+        return False
+    return candidates.index(str(ctx.selector)) < len(candidates) - 1
+
+
 async def run_assert_text(ctx: StepContext) -> StepResult:
+    """The element holds the text.
+
+    A present element with other text fails: the text elsewhere on the page proves nothing about
+    what that element says. When the element is absent, the next fallback selector is tried; with
+    none left, the step passes only if the text is in a visible element of the page, and says so
+    (the selector drifted, and an assertion is reported, not auto-healed)."""
     expected = _option(ctx, "expected")
     locator = _locator(ctx)
-    await locator.wait_for(state="attached", timeout=ctx.timeout_ms)
+    try:
+        await locator.wait_for(state="attached", timeout=ctx.timeout_ms)
+    except PlaywrightError as exc:
+        if _later_candidates(ctx):
+            raise StepFailure(f"assert_text element not found: {ctx.selector}") from exc
+        return await _assert_on_page(ctx, expected, exc)
     try:
         await expect(locator).to_contain_text(expected, timeout=ctx.timeout_ms)
-    except AssertionError as exc:
-        raise StepFailure(f"expected text not found: '{expected}'", fatal=True) from exc
+    except (PlaywrightError, AssertionError) as exc:
+        shown = await _element_text(locator)
+        raise StepFailure(
+            f"expected text '{expected}' not found; the page shows: '{shown}'", fatal=True
+        ) from exc
     return _passed(ctx)
+
+
+async def _assert_on_page(ctx: StepContext, expected: str, cause: Exception) -> StepResult:
+    page_text = " ".join((await _visible_page_text(ctx)).split())
+    if " ".join(expected.split()) not in page_text:
+        raise StepFailure(
+            f"expected text '{expected}' not found; the page shows: '{_tidy(page_text)}'",
+            fatal=True,
+        ) from cause
+    warning = _tidy(f"{ASSERT_ON_PAGE_NOTE}: selector {ctx.selector} not found")
+    logger.warning(
+        "assert_text passed on page text, its selector drifted",
+        extra={"selector": ctx.selector, "step_order": ctx.step.order},
+    )
+    return _passed(ctx, value_preview=warning[:ASSERT_PREVIEW_CHARS], error_detail=warning)
 
 
 ACTIONS: dict[StepAction, Action] = {

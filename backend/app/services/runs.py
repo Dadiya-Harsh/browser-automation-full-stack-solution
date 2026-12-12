@@ -11,9 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError, ErrorCode
 from app.core.pagination import Page, PageParams, paginate
 from app.engine.queue import CANCELLED_BY_USER
-from app.models import Run, RunDownload, RunStep, WorkflowStep
+from app.models import HealEvent, Run, RunDownload, RunStep, WorkflowStep
 from app.models.enums import RunStatus, RunTrigger, StepStatus
-from app.schemas.runs import DownloadList, DownloadRead, RunDetail, RunRead, RunStepRead
+from app.schemas.heals import PrunedDomRead
+from app.schemas.runs import (
+    DownloadList,
+    DownloadRead,
+    RunDetail,
+    RunRead,
+    RunStepDetail,
+    RunStepRead,
+)
+from app.services import heals as heal_service
 from app.services import storage
 
 logger = logging.getLogger(__name__)
@@ -237,6 +246,22 @@ async def _get_run_step(session: AsyncSession, step_id: uuid.UUID) -> RunStep:
     if step is None:
         raise _not_found("Run step")
     return step
+
+
+async def get_step_detail(session: AsyncSession, step_id: uuid.UUID) -> RunStepDetail:
+    step = await _get_run_step(session, step_id)
+    event = await session.get(HealEvent, step.heal_id) if step.heal_id else None
+    return RunStepDetail(
+        **_step_read(step).model_dump(),
+        error_detail=step.error_detail,
+        page_url=step.page_url,
+        heal=await heal_service.heal_read(session, event) if event else None,
+    )
+
+
+async def pruned_dom(session: AsyncSession, root: Path, step_id: uuid.UUID) -> PrunedDomRead:
+    step = await _get_run_step(session, step_id)
+    return await heal_service.read_pruned_dom(root, step.pruned_dom_path)
 
 
 async def screenshot_file(session: AsyncSession, root: Path, step_id: uuid.UUID) -> Path:

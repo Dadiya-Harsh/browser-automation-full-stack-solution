@@ -53,6 +53,17 @@ class Provider:
     client: ChatClient
 
 
+@dataclass
+class CallMeta:
+    """Filled in by `complete_json` for the call that answered: who answered and what it cost."""
+
+    provider: str | None = None
+    model: str | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    latency_ms: int | None = None
+
+
 class _AttemptFailedError(Exception):
     """One call failed. `retryable` says whether trying the same provider again can help."""
 
@@ -60,6 +71,15 @@ class _AttemptFailedError(Exception):
         super().__init__(reason)
         self.reason = reason
         self.retryable = retryable
+
+
+def is_configured(settings: Settings) -> bool:
+    """True when at least one provider has both a key and a model."""
+    pairs = (
+        (settings.groq_api_key, settings.groq_model),
+        (settings.gemini_api_key, settings.gemini_model),
+    )
+    return any(key.get_secret_value() and model for key, model in pairs)
 
 
 def build_providers(settings: Settings) -> list[Provider]:
@@ -88,14 +108,16 @@ async def complete_json[SchemaT: BaseModel](
     schema: type[SchemaT],
     *,
     providers: Sequence[Provider] | None = None,
+    meta: CallMeta | None = None,
 ) -> SchemaT:
     """Ask the LLM for JSON and return it validated against `schema`.
 
-    Callers put untrusted page text in a user message, never in the system message.
+    Callers put untrusted page text in a user message, never in the system message. Pass `meta`
+    to learn which provider answered and the token counts for the audit trail.
     """
     chosen = build_providers(get_settings()) if providers is None else list(providers)
     for provider in chosen:
-        result = await _try_provider(provider, messages, schema)
+        result = await _try_provider(provider, messages, schema, meta)
         if result is not None:
             return result
     raise AppError(
@@ -107,11 +129,14 @@ async def complete_json[SchemaT: BaseModel](
 
 
 async def _try_provider[SchemaT: BaseModel](
-    provider: Provider, messages: Sequence[Message], schema: type[SchemaT]
+    provider: Provider,
+    messages: Sequence[Message],
+    schema: type[SchemaT],
+    meta: CallMeta | None = None,
 ) -> SchemaT | None:
     for attempt in range(1, ATTEMPTS_PER_PROVIDER + 1):
         try:
-            return await _attempt(provider, messages, schema)
+            return await _attempt(provider, messages, schema, meta)
         except _AttemptFailedError as exc:
             logger.warning(
                 "llm call failed",
@@ -128,7 +153,10 @@ async def _try_provider[SchemaT: BaseModel](
 
 
 async def _attempt[SchemaT: BaseModel](
-    provider: Provider, messages: Sequence[Message], schema: type[SchemaT]
+    provider: Provider,
+    messages: Sequence[Message],
+    schema: type[SchemaT],
+    meta: CallMeta | None = None,
 ) -> SchemaT:
     started = time.perf_counter()
     try:
@@ -148,6 +176,11 @@ async def _attempt[SchemaT: BaseModel](
 
     latency_ms = round((time.perf_counter() - started) * 1000)
     usage = getattr(response, "usage", None)
+    if meta is not None:
+        meta.provider, meta.model = provider.name, provider.model
+        meta.prompt_tokens = getattr(usage, "prompt_tokens", None)
+        meta.completion_tokens = getattr(usage, "completion_tokens", None)
+        meta.latency_ms = latency_ms
     logger.info(
         "llm call",
         extra={

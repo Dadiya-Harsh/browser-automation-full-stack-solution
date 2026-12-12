@@ -4,6 +4,7 @@ import asyncio
 import dataclasses
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -15,10 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from app.config import Settings
 from app.db import create_engine
 from app.engine.browser import BrowserPool, session_path
-from app.engine.step_types import MASK, StepContext, StepResult
+from app.engine.step_types import MASK, Failure, PerformAttempt, StepContext, StepResult
 from app.engine.steps import execute_step
-from app.models import Credential, RunDownload, RunStep, WorkflowStep
-from app.models.enums import RunStatus, StepAction, StepStatus
+from app.models import Credential, HealEvent, RunDownload, RunStep, WorkflowStep
+from app.models.enums import HealKind, HealSource, RunStatus, StepAction, StepStatus
 from app.schemas.credentials import CredentialUpdate
 from app.schemas.workflows import StepInput
 from app.services import credentials as credentials_service
@@ -126,6 +127,10 @@ async def test_seeded_workflow_passes_on_v1_with_zero_ai_calls(
         for a in row.attempts
     )
     assert no_ai_calls == []
+    # The success check passed on its element, not on the page-text fallback.
+    assert rows[-1].action == StepAction.ASSERT_TEXT
+    assert rows[-1].error_detail is None
+    assert "passed on page text" not in (rows[-1].value_preview or "")
     assert rows[3].value_preview == MASK and rows[2].value_preview == MASK
     assert ph.PORTAL_PASSWORD not in caplog.text
     _assert_no_password(rows)
@@ -414,7 +419,7 @@ async def test_assert_text_mismatch_fails_without_trying_fallbacks(
 
     assert outcome.status == RunStatus.FAILED
     failed = (await ph.run_steps_of(factory, run))[-1]
-    assert "expected text not found" in (failed.error or "")
+    assert "not found; the page shows" in (failed.error or "")
     assert len(failed.attempts) == 1
 
 
@@ -432,11 +437,34 @@ async def test_heal_hook_result_is_used_and_marked_healed(
     ]
     workflow = await ph.add_login_workflow(factory, extras)
 
-    async def heal(_: StepContext, __: list[dict[str, Any]]) -> str:
-        return "#logout"
+    class StubHealer:
+        def supports(self, ctx: StepContext) -> bool:
+            return True
+
+        def supports_popup(self) -> bool:
+            return False
+
+        async def heal_modal(self, ctx: StepContext, attempts: list[dict[str, Any]]) -> bool:
+            return False
+
+        async def heal_selector(
+            self, ctx: StepContext, perform: PerformAttempt, attempts: list[dict[str, Any]]
+        ) -> tuple[StepResult | None, Failure | None]:
+            heal_id = uuid.uuid4()
+            async with factory() as session, session.begin():
+                session.add(
+                    HealEvent(
+                        id=heal_id,
+                        workflow_id=ctx.workflow.id,
+                        kind=HealKind.SELECTOR,
+                        source=HealSource.AI,
+                        verified=True,
+                    )
+                )
+            return await perform("#logout", heal_id)
 
     async def with_heal(ctx: StepContext) -> StepResult:
-        return await execute_step(dataclasses.replace(ctx, heal=heal))
+        return await execute_step(dataclasses.replace(ctx, healer=StubHealer()))
 
     outcome, run = await ph.run_workflow(factory, pool, settings, workflow, with_heal)
 

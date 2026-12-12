@@ -1,0 +1,81 @@
+{
+ "elements": [
+  {
+   "ref": 0,
+   "tag": "h2",
+   "text": "Add Candidate",
+   "visible": true
+  },
+  {
+   "ref": 1,
+   "tag": "label",
+   "text": "Full name",
+   "context": "Add Candidate"
+  },
+  {
+   "ref": 2,
+   "tag": "input",
+   "id": "full-name",
+   "name": "full_name",
+   "type": "text",
+   "label": "Full name",
+   "placeholder": "Jane Doe",
+   "context": "Add Candidate"
+  },
+  {
+   "ref": 3,
+   "tag": "input",
+   "id": "email",
+   "name": "email",
+   "type": "email",
+   "label": "Work email",
+   "placeholder": "you@company.com",
+   "context": "Add Candidate"
+  },
+  {
+   "ref": 4,
+   "tag": "select",
+   "id": "role",
+   "name": "role",
+   "label": "Role",
+   "context": "Add Candidate"
+  },
+  {
+   "ref": 5,
+   "tag": "input",
+   "id": "resume",
+   "name": "resume",
+   "type": "file",
+   "label": "Resume",
+   "context": "Add Candidate"
+  },
+  {
+   "ref": 6,
+   "tag": "button",
+   "id": "save-btn",
+   "type": "submit",
+   "text": "Save candidate",
+   "context": "Add Candidate"
+  },
+  {
+   "ref": 7,
+   "tag": "button",
+   "id": "cancel-btn",
+   "text": "Cancel",
+   "context": "Add Candidate"
+  },
+  {
+   "ref": 8,
+   "tag": "a",
+   "text": "Candidates",
+   "href": "http://mock-portal/candidates"
+  },
+  {
+   "ref": 9,
+   "tag": "input",
+   "type": "hidden",
+   "name": "csrf",
+   "visible": true
+  }
+ ]
+}

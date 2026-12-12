@@ -50,6 +50,7 @@ PROFILE_DATA: dict[str, Any] = {
     "willing_to_relocate": True,
 }
 LONG_TIMEOUT_MS = 15_000
+SUCCESS_SELECTOR = "#success-message, #save-confirmation"
 
 
 def _step(order: int, action: StepAction, intent: str, **fields: Any) -> StepInput:
@@ -57,7 +58,9 @@ def _step(order: int, action: StepAction, intent: str, **fields: Any) -> StepInp
 
 
 def demo_steps() -> list[StepInput]:
-    """The v1 selectors of mock-portal/src (see mock-portal/README.md)."""
+    """The v1 selectors of mock-portal/src (see mock-portal/README.md), in an order that also works
+    on v2: the phone field is left out because v1 shows it on step 1 and v2 on step 2, and the
+    portal does not require it."""
     fill = StepAction.FILL
     click = StepAction.CLICK
     return [
@@ -124,22 +127,14 @@ def demo_steps() -> list[StepInput]:
         _step(
             10,
             fill,
-            "Phone field",
-            selector="#phone",
-            fallback_selectors=["input[name=phone]"],
-            value_template="{{profile.phone}}",
-        ),
-        _step(
-            11,
-            fill,
             "Date of birth field",
             selector="#date-of-birth",
             fallback_selectors=["input[name=date-of-birth]"],
             value_template="{{profile.date_of_birth}}",
         ),
-        _step(12, click, "Next button on step 1", selector="#next-button"),
+        _step(11, click, "Next button on step 1", selector="#next-button"),
         _step(
-            13,
+            12,
             StepAction.SELECT,
             "Current role dropdown",
             selector="#current-role",
@@ -147,41 +142,42 @@ def demo_steps() -> list[StepInput]:
             options={"match": "label"},
         ),
         _step(
-            14,
+            13,
             fill,
             "Years of experience field",
             selector="#years-of-experience",
             value_template="{{profile.years_of_experience}}",
         ),
-        _step(15, fill, "Skills field", selector="#skills", value_template="{{profile.skills}}"),
+        _step(14, fill, "Skills field", selector="#skills", value_template="{{profile.skills}}"),
         _step(
-            16,
+            15,
             fill,
             "Notice period field",
             selector="#notice-period",
             value_template="{{profile.notice_period_days}}",
         ),
         _step(
-            17,
+            16,
             StepAction.CHECK,
             "Willing to relocate checkbox",
             selector="#relocate",
             value_template="{{profile.willing_to_relocate}}",
         ),
-        _step(18, click, "Next button on step 2", selector="#next-button"),
+        _step(17, click, "Next button on step 2", selector="#next-button"),
         _step(
-            19,
+            18,
             StepAction.UPLOAD,
             "Resume upload",
             selector="#resume",
             options={"file_template": "{{profile.files.resume}}"},
         ),
-        _step(20, click, "Submit button", selector="#submit-button"),
+        _step(19, click, "Submit button", selector="#submit-button"),
         _step(
-            21,
+            20,
             StepAction.ASSERT_TEXT,
             "Success message names the candidate",
-            selector="#success-message",
+            # v1 and v2 use different ids for the same message; the list matches whichever exists.
+            selector=SUCCESS_SELECTOR,
             options={"expected": "Candidate {{profile.full_name}} was added successfully"},
         ),
     ]

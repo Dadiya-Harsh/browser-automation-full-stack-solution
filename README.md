@@ -107,21 +107,30 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `SEED_DEMO_USER` | no | `true` | Creates the public demo admin (`demo@autofill.local`) on start. `.env.example` turns it on for local use; the default is off, so keep it off on any public deployment |
 | `LOG_LEVEL` | no | `INFO` | Backend and worker log level |
 | `ARTIFACTS_DIR` | no | `/data/artifacts` | Where uploaded documents are stored. The default is the Compose `artifacts` volume mount, so leave it unset there |
-| `ACTION_DEFAULT_TIMEOUT_MS` | no | `8000` | Timeout for a step action when the step has none. Compose doesn't pass it through yet |
-| `MODAL_DISMISS_TIMEOUT_MS` | no | `1500` | How long the generic popup closer waits for a close control to work. Compose doesn't pass it through yet |
-| `SESSION_LOGIN_PROBE_TIMEOUT_MS` | no | `1500` | When a run loads a saved login session, each login step waits this long for its field and is skipped (`session_active`) if it never shows. Compose doesn't pass it through yet |
-| `PAGINATE_MAX_PAGES` | no | `10` | Default and hard cap for pages a `paginate` step walks. Compose doesn't pass it through yet |
+| `ACTION_DEFAULT_TIMEOUT_MS` | no | `8000` | Timeout for a step action when the step has none |
+| `MODAL_DISMISS_TIMEOUT_MS` | no | `1500` | How long the generic popup closer waits for a close control to work |
+| `SESSION_LOGIN_PROBE_TIMEOUT_MS` | no | `1500` | When a run loads a saved login session, each login step waits this long for its field and is skipped (`session_active`) if it never shows |
+| `PAGINATE_MAX_PAGES` | no | `10` | Default and hard cap for pages a `paginate` step walks |
+| `MAX_AI_ATTEMPTS_PER_STEP` | no | `2` | Heal (AI) attempts allowed per step in one run |
+| `MAX_AI_ATTEMPTS_PER_RUN` | no | `5` | Heal (AI) attempts allowed per run |
+| `BREAKER_FAILURES_IN_A_ROW` | no | `3` | Runs in a row in which the same step fails before the workflow is disabled and flagged (reset with `POST /workflows/{id}/reset-breaker`) |
+| `MAX_STEPS_PER_RUN` | no | `200` | A run that starts more steps than this fails with `max_steps_exceeded` |
+| `MAX_RUN_MINUTES` | no | `10` | A run past this time fails with `max_run_time_exceeded`; a step still running is cut off at the limit |
+| `HEAL_MIN_CONFIDENCE` | no | `0.6` | An AI answer below this confidence (0 to 1) is rejected and logged, whatever element it picked |
+| `PRUNER_TOKEN_BUDGET` | no | `2500` | Token budget (characters / 4) for the numbered element list sent to the AI when healing. Lowest-ranked lines are dropped first |
+| `PRUNER_MAX_TEXT_CHARS` | no | `60` | Visible text and label length per element before it is cut |
+| `PRUNER_MAX_LINE_CHARS` | no | `240` | Hard cap on one rendered element line |
 | `POSTGRES_VERSION` | yes | `16.16` | Postgres image tag |
 | `PLAYWRIGHT_VERSION` | yes | `1.66.0` | Playwright image tag. Must match the `playwright` pin in `backend/pyproject.toml` |
 | `UV_VERSION` | yes | `0.13.14` | `uv` image tag used to install backend dependencies |
 | `NODE_VERSION` | yes | `24.24.0` | Node image tag for the frontend and mock-portal builds |
 | `NGINX_VERSION` | yes | `1.30.9` | nginx image tag (frontend and mock-portal) |
-| `WORKER_CONCURRENCY` | no | `2` | Parallel runs per worker (1-16). Compose doesn't pass it to the worker yet: add it to `x-backend-env` in `docker-compose.yml` to change it |
-| `WORKER_POLL_INTERVAL_SECONDS` | no | `2` | How often an idle worker looks for queued runs. Same Compose note as above |
-| `WORKER_HEARTBEAT_INTERVAL_SECONDS` | no | `5` | How often the worker writes its heartbeat. Same Compose note |
-| `WORKER_STALE_AFTER_SECONDS` | no | `30` | Heartbeat age after which `/health` reports the worker down and its running runs are failed as `worker_stopped`. Same Compose note |
-| `WORKER_SHUTDOWN_GRACE_SECONDS` | no | `30` | How long a stopping worker waits for in-flight runs before failing them. Same Compose note |
-| `SCHEDULE_RESYNC_INTERVAL_SECONDS` | no | `60` | How often the worker re-reads workflow cron schedules. Same Compose note |
+| `WORKER_CONCURRENCY` | no | `2` | Parallel runs per worker (1-16) |
+| `WORKER_POLL_INTERVAL_SECONDS` | no | `2` | How often an idle worker looks for queued runs |
+| `WORKER_HEARTBEAT_INTERVAL_SECONDS` | no | `5` | How often the worker writes its heartbeat |
+| `WORKER_STALE_AFTER_SECONDS` | no | `30` | Heartbeat age after which `/health` reports the worker down and its running runs are failed as `worker_stopped` |
+| `WORKER_SHUTDOWN_GRACE_SECONDS` | no | `30` | How long a stopping worker waits for in-flight runs before failing them |
+| `SCHEDULE_RESYNC_INTERVAL_SECONDS` | no | `60` | How often the worker re-reads workflow cron schedules |
 | `PUBLIC_URL` | no | `http://localhost:8080` | Used in extension connect links. Not read yet |
 
 ## Install the Chrome extension
@@ -170,7 +179,7 @@ Chrome doesn't let websites install extensions, so it's loaded manually:
 │       ├── models/           # SQLAlchemy
 │       ├── schemas/          # Pydantic
 │       ├── services/         # llm, crypto, credentials, profiles, documents, extraction, storage
-│       └── engine/           # worker, queue, runner, steps, actions, templates, artifacts (healer, pruner, guards arrive in Phase 5)
+│       └── engine/           # worker, queue, scheduler, runner, steps, actions, modals, templates, artifacts, pruner, guards, healer, heal_prompt, heal_verify
 ├── frontend/                 # React dashboard
 ├── extension/                # Chrome MV3 extension
 └── mock-portal/              # test SPA for the demo

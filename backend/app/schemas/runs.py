@@ -5,6 +5,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from app.models.enums import RunStatus, RunTrigger, StepAction, StepStatus
+from app.schemas.heals import HealRead
 
 
 class RunStepRead(BaseModel):
@@ -27,6 +28,12 @@ class RunStepRead(BaseModel):
     has_screenshot: bool
     has_dom: bool
     heal_id: uuid.UUID | None
+
+
+class RunStepDetail(RunStepRead):
+    error_detail: str | None
+    page_url: str | None
+    heal: HealRead | None
 
 
 class RunRead(BaseModel):
