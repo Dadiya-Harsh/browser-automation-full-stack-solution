@@ -118,6 +118,8 @@ def settings(tmp_path: Path) -> Settings:
             "groq_api_key": SecretStr("fake"),
             "groq_model": "fake-model",
             "max_ai_attempts_per_run": 40,
+            # These tests cover failed runs; pausing for a human is tested in test_takeover_runner.
+            "takeover_enabled": False,
         }
     )
 

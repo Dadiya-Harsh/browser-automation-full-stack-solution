@@ -18,6 +18,7 @@ from app.core.logging import configure_logging
 from app.db import create_engine
 from app.engine import queue, runner
 from app.engine.browser import BrowserPool
+from app.engine.display import REASON_DISPLAY_UNAVAILABLE, DisplayGate, DisplayManager
 from app.engine.scheduler import ScheduleSync
 from app.engine.steps import StepExecutor, execute_step
 from app.models import Run
@@ -39,6 +40,7 @@ class Worker:
         *,
         worker_id: str | None = None,
         executor: StepExecutor = execute_step,
+        display: DisplayManager | None = None,
     ) -> None:
         self.settings = settings
         self.factory = factory
@@ -47,6 +49,9 @@ class Worker:
         self.executor = executor
         self.stop = asyncio.Event()
         self._runs: set[asyncio.Task[object]] = set()
+        self.display = display
+        self.display_gate = DisplayGate()
+        self._reported_dead: set[int] = set()
 
     def request_stop(self) -> None:
         """Stop claiming new runs; runs already in flight finish or are failed at shutdown."""
@@ -57,8 +62,24 @@ class Worker:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self.stop.wait(), timeout=seconds)
 
+    def check_display(self) -> None:
+        """Nothing restarts Xvfb, x11vnc or websockify, so a dead one is reported and the display
+        is closed to new runs: a run paused on it would be one nobody can reach."""
+        if self.display is None:
+            return
+        for dead in self.display.dead_processes():
+            if dead.index in self._reported_dead:
+                continue
+            self._reported_dead.add(dead.index)
+            logger.error(
+                "display process exited, live takeover is unavailable",
+                extra={"display_process": dead.name, "returncode": dead.returncode},
+            )
+            self.display_gate.mark_failed(REASON_DISPLAY_UNAVAILABLE)
+
     async def _heartbeat_loop(self) -> None:
         while not self.stop.is_set():
+            self.check_display()
             try:
                 await queue.upsert_heartbeat(self.factory, self.worker_id)
                 await queue.recover_stale_runs(
@@ -82,6 +103,7 @@ class Worker:
             should_stop=self.stop.is_set,
             executor=self.executor,
             settings=self.settings,
+            display_gate=self.display_gate,
         )
 
     def _spawn(self, run_id: uuid.UUID) -> None:
@@ -144,14 +166,19 @@ async def main() -> None:
     configure_logging(settings.log_level)
     engine = create_engine(settings)
     factory = async_sessionmaker(engine, expire_on_commit=False)
+    display = DisplayManager(settings) if settings.takeover_enabled else None
     try:
-        async with BrowserPool() as pool:
-            worker = Worker(settings, factory, pool)
+        if display is not None:
+            await display.start()
+        async with BrowserPool(settings=settings) as pool:
+            worker = Worker(settings, factory, pool, display=display)
             loop = asyncio.get_running_loop()
             for sig in (signal.SIGINT, signal.SIGTERM):
                 loop.add_signal_handler(sig, worker.request_stop)
             await worker.run()
     finally:
+        if display is not None:
+            await display.stop()
         await engine.dispose()
 
 

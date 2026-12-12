@@ -129,6 +129,8 @@ class Run(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     takeover_active: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # Set by a manual run request. True forces a headed run; null or false use the workflow's.
+    headed: Mapped[bool | None] = mapped_column(Boolean)
     ai_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     error: Mapped[str | None] = mapped_column(Text)
     worker_id: Mapped[str | None] = mapped_column(String(100))

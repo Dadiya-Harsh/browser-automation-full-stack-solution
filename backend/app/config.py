@@ -77,6 +77,22 @@ class Settings(BaseSettings):
     # Hard cap on one rendered line, so a long attribute can't eat the budget.
     pruner_max_line_chars: int = Field(default=240, ge=40)
 
+    # Human takeover (live view). When off, a run that needs a human fails instead of pausing.
+    takeover_enabled: bool = True
+    # An unanswered pause fails the run after this long; starting a takeover restarts the clock.
+    takeover_timeout_minutes: float = Field(default=15.0, gt=0)
+    takeover_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    # Live-view tickets are signed with the JWT secret and are not single-use.
+    live_ticket_ttl_seconds: int = Field(default=300, ge=1)
+    # Virtual display the headed browser draws on. Only the worker container runs Xvfb.
+    display: str = ":99"
+    display_width: int = Field(default=1280, ge=320)
+    display_height: int = Field(default=800, ge=240)
+    # Where nginx finds the two noVNC servers (read-write, view-only). Never published to the host.
+    novnc_host: str = "worker"
+    novnc_port: int = Field(default=6080, ge=1, le=65535)
+    novnc_view_port: int = Field(default=6081, ge=1, le=65535)
+
     @property
     def database_url(self) -> URL:
         """Build the URL from parts so characters like `@` or `:` in the password stay safe.

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import RunStatus, RunTrigger, StepAction, StepStatus
 from app.schemas.heals import HealRead
@@ -75,3 +75,19 @@ class DownloadRead(BaseModel):
 
 class DownloadList(BaseModel):
     items: list[DownloadRead]
+
+
+MAX_SELECTOR_LENGTH = 2000
+
+
+class ResumeRequest(BaseModel):
+    """`mark_step_done`: the human finished the stuck step. False retries it."""
+
+    mark_step_done: bool
+    new_selector: str | None = Field(default=None, min_length=1, max_length=MAX_SELECTOR_LENGTH)
+
+
+class LiveTicket(BaseModel):
+    ws_url: str
+    view_only: bool
+    expires_at: datetime

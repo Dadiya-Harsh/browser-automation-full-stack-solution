@@ -321,6 +321,13 @@ async def _run(
     return healed, _with_selector_error(ctx, heal_failure, failure)
 
 
+def _healer_gave_up(failure: Failure | None) -> bool:
+    """The AI looked at the page and found nothing for this step: a human has to."""
+    return isinstance(failure, StepFailure) and str(failure).startswith(
+        healer_module.REASON_NO_MATCH
+    )
+
+
 def _probes_for_session(ctx: StepContext) -> bool:
     """Login-block steps with a selector are probed; the popup closer already tolerates absence."""
     step = ctx.step
@@ -445,14 +452,17 @@ async def execute_step(ctx: StepContext) -> StepResult:
         timeout_ms=ctx.step.timeout_ms or ctx.settings.action_default_timeout_ms,
         run_step=execute_step,
     )
+    needs_human = False
     try:
         done, failure = await _run(ctx, attempts)
     except guards.HealBudgetExhausted as exhausted:
-        # Same outcome as before (the run fails with this reason) but the attempts and the
-        # evidence the healer gathered are kept on the step's row.
+        # The attempts and the evidence the healer gathered stay on the step's row; the runner
+        # pauses the run for a human, or fails it with this reason when takeover is off.
         done, failure = None, StepFailure(exhausted.reason)
+        needs_human = True
     if done is None:
         result = await _failed(ctx, attempts, failure)
+        result.needs_human = needs_human or _healer_gave_up(failure)
     else:
         result = done
         result.attempts = attempts

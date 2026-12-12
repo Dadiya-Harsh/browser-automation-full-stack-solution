@@ -14,6 +14,8 @@ from typing import Any
 
 from playwright.async_api import Browser, BrowserContext, Playwright, async_playwright
 
+from app.config import Settings, get_settings
+
 logger = logging.getLogger(__name__)
 
 SESSIONS_SUBDIR = "sessions"
@@ -22,6 +24,14 @@ STORAGE_STATE_KEYS = ("cookies", "origins")
 PRIVATE_FILE_MODE = 0o600
 # Required inside Docker; the container is the sandbox boundary.
 CHROMIUM_ARGS = ["--no-sandbox"]
+
+
+def window_args(settings: Settings) -> list[str]:
+    """Size the headed window to the virtual screen, so nothing is cut off in the live view."""
+    return [
+        f"--window-size={settings.display_width},{settings.display_height}",
+        "--window-position=0,0",
+    ]
 
 
 def session_path(artifacts_dir: Path, credential_id: uuid.UUID) -> Path:
@@ -70,10 +80,28 @@ def delete_session_file(artifacts_dir: Path, credential_id: uuid.UUID) -> None:
 class BrowserPool:
     """Owns the Playwright driver and the single Browser of this worker process."""
 
-    def __init__(self, *, headless: bool = True) -> None:
+    def __init__(self, *, headless: bool = True, settings: Settings | None = None) -> None:
         self._headless = headless
+        self._settings = settings
+        self._headed_browser_instance: Browser | None = None
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
+
+    async def _headed_browser(self) -> Browser:
+        """Chromium drawing on the Xvfb display, launched on the first headed run."""
+        if self._playwright is None:
+            raise RuntimeError("BrowserPool.start() has not been called")
+        if self._headed_browser_instance is None:
+            settings = self._settings or get_settings()
+            # Playwright replaces the environment when `env` is given, so keep the rest of it.
+            env: dict[str, str | float | bool] = {**os.environ, "DISPLAY": settings.display}
+            self._headed_browser_instance = await self._playwright.chromium.launch(
+                headless=False,
+                args=[*CHROMIUM_ARGS, *window_args(settings)],
+                env=env,
+            )
+            logger.info("headed browser started", extra={"display": settings.display})
+        return self._headed_browser_instance
 
     async def start(self) -> None:
         self._playwright = await async_playwright().start()
@@ -82,17 +110,29 @@ class BrowserPool:
         )
         logger.info("browser started")
 
-    async def new_context(self, storage_state: dict[str, Any] | None = None) -> BrowserContext:
+    async def new_context(
+        self, storage_state: dict[str, Any] | None = None, *, headed: bool = False
+    ) -> BrowserContext:
         if self._browser is None:
             raise RuntimeError("BrowserPool.start() has not been called")
+        if headed:
+            browser = await self._headed_browser()
+            # No fixed viewport: the page fills the window, so the live view shows all of it.
+            return await browser.new_context(
+                storage_state=storage_state,  # type: ignore[arg-type]
+                no_viewport=True,
+            )
         # Passing None is the same as no storage_state: a clean context.
         return await self._browser.new_context(storage_state=storage_state)  # type: ignore[arg-type]
 
     async def close(self) -> None:
         try:
+            if self._headed_browser_instance is not None:
+                await self._headed_browser_instance.close()
             if self._browser is not None:
                 await self._browser.close()
         finally:
+            self._headed_browser_instance = None
             self._browser = None
             if self._playwright is not None:
                 await self._playwright.stop()

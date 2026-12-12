@@ -1,10 +1,14 @@
 import asyncio
+import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings, get_settings
+from app.engine.display import REASON_DISPLAY_UNAVAILABLE, DisplayManager
 from app.engine.queue import WORKER_STOPPED
 from app.engine.steps import StepContext, StepResult
 from app.engine.worker import Worker
@@ -112,3 +116,36 @@ async def test_worker_recovers_runs_of_dead_workers_on_start(
     await asyncio.wait_for(worker.run(), TIMEOUT)
 
     assert await _status(session_factory, orphan) == RunStatus.FAILED
+
+
+class _DeadProcess:
+    def __init__(self, returncode: int | None) -> None:
+        self.returncode = returncode
+
+
+async def test_a_dead_display_process_is_reported_once_and_closes_the_display(
+    session_factory: Factory, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    class FakeRunner:
+        async def spawn(self, argv: Sequence[str]) -> _DeadProcess:
+            return _DeadProcess(None)
+
+    manager = DisplayManager(
+        _settings(tmp_path), FakeRunner(), is_ready=lambda _: True, x_dir=tmp_path
+    )
+    await manager.start()
+    worker = Worker(
+        _settings(tmp_path), session_factory, FakeContexts(FakeContext()), display=manager
+    )
+
+    worker.check_display()
+    assert worker.display_gate.failure is None
+    manager._processes[0].returncode = 9  # type: ignore[attr-defined]
+    with caplog.at_level(logging.ERROR):
+        worker.check_display()
+        worker.check_display()
+
+    errors = [r for r in caplog.records if "display process exited" in r.getMessage()]
+    assert len(errors) == 1
+    assert (errors[0].display_process, errors[0].returncode) == ("Xvfb", 9)  # type: ignore[attr-defined]
+    assert worker.display_gate.failure == REASON_DISPLAY_UNAVAILABLE

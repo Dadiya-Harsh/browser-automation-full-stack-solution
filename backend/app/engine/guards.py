@@ -25,6 +25,7 @@ REASON_MAX_STEPS = "max_steps_exceeded"
 REASON_MAX_RUN_TIME = "max_run_time_exceeded"
 REASON_HEAL_BUDGET = "heal_budget_exhausted"
 REASON_BREAKER = "breaker_tripped"
+REASON_TAKEOVER_TIMEOUT = "takeover_timeout"
 REASON_WORKFLOW_INACTIVE = "workflow_inactive"
 SCOPE_STEP = "step"
 SCOPE_RUN = "run"
@@ -39,8 +40,8 @@ class GuardViolation(Exception):
 
 
 class HealBudgetExhausted(GuardViolation):
-    """No AI attempts left for the step or the run. The healer stops and the run is handed to a
-    human (pause for takeover); until that exists the runner fails the run with this reason."""
+    """No AI attempts left for the step or the run. The healer stops and the runner pauses the
+    run for a human; with takeover turned off the run fails with this reason instead."""
 
     def __init__(self, scope: str, step_id: uuid.UUID | None = None) -> None:
         super().__init__(REASON_HEAL_BUDGET, f"heal budget exhausted for the {scope}")
@@ -82,6 +83,10 @@ class RunGuard:
         """Time left in the run; the runner caps each step's execution at this."""
         return max(0.0, self.max_run_seconds - (self.clock() - self.started_at))
 
+    def credit_pause(self, seconds: float) -> None:
+        """Time spent waiting for a human is not run time: move the start forward by it."""
+        self.started_at += max(0.0, seconds)
+
     def start_step(self) -> None:
         """Call before each top-level step. Raises when the step or time limit is reached."""
         if self.remaining_seconds() <= 0:
@@ -100,6 +105,37 @@ class RunGuard:
     def record_heal(self, step_id: uuid.UUID) -> None:
         """Call once per AI attempt, successful or not."""
         self.heals_by_step[step_id] += 1
+
+
+@dataclass
+class TakeoverGuard:
+    """The clock of one pause. An unanswered pause fails the run after `timeout_seconds`."""
+
+    timeout_seconds: float
+    clock: Callable[[], float] = time.monotonic
+    started_at: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.started_at = self.clock()
+
+    @classmethod
+    def from_settings(
+        cls, settings: Settings, clock: Callable[[], float] = time.monotonic
+    ) -> "TakeoverGuard":
+        return cls(settings.takeover_timeout_minutes * SECONDS_PER_MINUTE, clock)
+
+    def restart(self) -> None:
+        """A human started the takeover: they get a fresh window to finish."""
+        self.started_at = self.clock()
+
+    def elapsed_seconds(self) -> float:
+        return self.clock() - self.started_at
+
+    def check(self) -> None:
+        if self.elapsed_seconds() >= self.timeout_seconds:
+            raise GuardViolation(
+                REASON_TAKEOVER_TIMEOUT, "nobody answered the paused run before the timeout"
+            )
 
 
 def ensure_runnable(workflow: Workflow) -> None:

@@ -58,6 +58,7 @@ async def add_run(
     status: RunStatus = RunStatus.QUEUED,
     worker_id: str | None = None,
     queued_offset_seconds: int = 0,
+    headed: bool | None = None,
 ) -> Run:
     async with factory() as session, session.begin():
         run = Run(
@@ -65,6 +66,7 @@ async def add_run(
             workflow_name=workflow.name if workflow else "Gone",
             status=status,
             worker_id=worker_id,
+            headed=headed,
             queued_at=datetime.now(UTC) + timedelta(seconds=queued_offset_seconds),
         )
         session.add(run)

@@ -6,17 +6,19 @@ Step actions are plugged in through `StepExecutor` (see steps.py). The context i
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
 from playwright.async_api import BrowserContext, Page
+from playwright.async_api import Error as PlaywrightError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
-from app.engine import artifacts, browser, guards
+from app.engine import artifacts, browser, guards, takeover
+from app.engine.display import DisplayGate, DisplayLease
 from app.engine.healer import AiHealer
 from app.engine.queue import CANCELLED_BY_USER, WORKER_STOPPED, SessionFactory
 from app.engine.step_types import RunState
@@ -38,11 +40,16 @@ from app.services import storage
 logger = logging.getLogger(__name__)
 
 MAX_ERROR_LENGTH = 2000
+MAX_INTENT_LENGTH = 120
+PRE_PAUSE_TRACE = "trace-before-pause.zip"
 WORKFLOW_MISSING = "workflow_deleted"
+BLANK_URL = "about:blank"
 
 
 class ContextFactory(Protocol):
-    async def new_context(self, storage_state: dict[str, Any] | None = None) -> BrowserContext: ...
+    async def new_context(
+        self, storage_state: dict[str, Any] | None = None, *, headed: bool = False
+    ) -> BrowserContext: ...
 
 
 @dataclass
@@ -52,6 +59,17 @@ class RunOutcome:
     trace: str | None = None
     # The step that failed the run, for the circuit breaker. None for non-step failures.
     failed_step_id: uuid.UUID | None = None
+
+
+@dataclass
+class _Browser:
+    """The run's context and page. A headless run swaps both when it relaunches headed."""
+
+    contexts: ContextFactory
+    context: BrowserContext
+    page: Page
+    headed: bool
+    lease: DisplayLease
 
 
 @dataclass
@@ -126,28 +144,29 @@ async def _record_step(
 ) -> None:
     """Written as soon as the step finishes so a crash keeps the steps already done."""
     async with factory() as session, session.begin():
-        session.add(
-            RunStep(
-                run_id=run.id,
-                step_id=step.id,
-                step_order=step.order,
-                action=step.action,
-                intent=step.intent,
-                status=result.status,
-                used_selector=result.used_selector,
-                value_preview=result.value_preview,
-                attempts=result.attempts,
-                started_at=func.now(),
-                duration_ms=duration_ms,
-                error=result.error,
-                error_detail=result.error_detail,
-                page_url=result.page_url,
-                screenshot_path=result.screenshot_path,
-                dom_path=result.dom_path,
-                pruned_dom_path=result.pruned_dom_path,
-                heal_id=result.heal_id,
-            )
+        # A step retried after a takeover rewrites its own row: one row per step order.
+        row = await session.scalar(
+            select(RunStep).where(RunStep.run_id == run.id, RunStep.step_order == step.order)
         )
+        if row is None:
+            row = RunStep(run_id=run.id, step_order=step.order)
+            session.add(row)
+        row.step_id = step.id
+        row.action = step.action
+        row.intent = step.intent
+        row.status = result.status
+        row.used_selector = result.used_selector
+        row.value_preview = result.value_preview
+        row.attempts = result.attempts
+        row.started_at = func.now()
+        row.duration_ms = duration_ms
+        row.error = result.error
+        row.error_detail = result.error_detail
+        row.page_url = result.page_url
+        row.screenshot_path = result.screenshot_path
+        row.dom_path = result.dom_path
+        row.pruned_dom_path = result.pruned_dom_path
+        row.heal_id = result.heal_id
         session.add_all(
             RunDownload(
                 run_id=run.id,
@@ -200,11 +219,177 @@ async def _execute_within_deadline(
         ) from None
 
 
+async def _reload_step(factory: SessionFactory, step: WorkflowStep) -> WorkflowStep:
+    """The step as stored now: a human may have saved a new selector while the run was paused."""
+    async with factory() as session:
+        stored = await session.get(WorkflowStep, step.id)
+    return stored or step
+
+
+def _pause_reason(step: WorkflowStep, result: StepResult) -> str:
+    return _short(
+        f"Step {step.order} ({step.intent[:MAX_INTENT_LENGTH]}) could not be fixed automatically:"
+        f" {result.error or 'step failed'}"
+    )
+
+
+def _display_interrupt(
+    factory: SessionFactory, run: Run, guard: guards.RunGuard, should_stop: Callable[[], bool]
+) -> Callable[[], Awaitable[str | None]]:
+    """Why a run waiting for the display should give up: shutdown, cancel or its time limit."""
+
+    async def interrupted() -> str | None:
+        if should_stop():
+            return WORKER_STOPPED
+        if await _is_cancelled(factory, run.id):
+            return CANCELLED_BY_USER
+        if guard.remaining_seconds() <= 0:
+            return guards.REASON_MAX_RUN_TIME
+        return None
+
+    return interrupted
+
+
+async def _open_headed(
+    live: _Browser, storage_state: dict[str, Any], url: str
+) -> tuple[BrowserContext, Page]:
+    """A headed context on the same URL. A half-built one is closed before the error escapes."""
+    context = await live.contexts.new_context(storage_state, headed=True)
+    try:
+        await context.tracing.start(screenshots=True, snapshots=True)
+        page = await context.new_page()
+        if url and url != BLANK_URL:
+            await page.goto(url, wait_until="domcontentloaded")
+    except BaseException:
+        await context.close()
+        raise
+    return context, page
+
+
+async def _relaunch_headed(
+    live: _Browser, run: Run, artifacts_dir: Path, secrets: set[str]
+) -> None:
+    """Move a headless run to a headed browser on the virtual display, same URL and session.
+
+    The new context opens first: if that fails the old one is untouched, so the run still closes
+    it once and keeps its trace. Typed-but-unsaved form data does not survive: only the page URL
+    and the storage state do.
+    """
+    storage_state = dict(await live.context.storage_state())
+    context, page = await _open_headed(live, storage_state, live.page.url)
+    old, live.context, live.page, live.headed = live.context, context, page, True
+    pre_pause_trace = browser.trace_path(artifacts_dir, run.id).with_name(PRE_PAUSE_TRACE)
+    await _finish_context(
+        old, trace_file=pre_pause_trace, state_file=None, save_state=False, secrets=secrets
+    )
+    logger.info("run relaunched headed for takeover", extra={"run_id": str(run.id)})
+
+
+def _display_wait_resolution(reason: str) -> takeover.Resolution | None:
+    """How a wait for the display that was given up ends the run; None just fails the step."""
+    if reason == CANCELLED_BY_USER:
+        return takeover.Resolution(takeover.ResolutionKind.ENDED)
+    if reason == WORKER_STOPPED:
+        return takeover.Resolution(takeover.ResolutionKind.STOPPED)
+    logger.error("no display for takeover", extra={"reason": reason})
+    return None
+
+
+async def _hand_to_human(
+    factory: SessionFactory,
+    run: Run,
+    step: WorkflowStep,
+    result: StepResult,
+    live: _Browser,
+    state: RunState,
+    settings: Settings,
+    artifacts_dir: Path,
+    should_stop: Callable[[], bool],
+) -> takeover.Resolution | None:
+    """Pause the run and wait. None means takeover could not start and the step just fails."""
+    if not settings.takeover_enabled:
+        return None
+    if not live.headed:
+        interrupted = _display_interrupt(factory, run, state.guard, should_stop)
+        wait_failed = await live.lease.acquire(interrupted, settings.takeover_poll_interval_seconds)
+        if wait_failed is not None:
+            return _display_wait_resolution(wait_failed)
+        try:
+            await _relaunch_headed(live, run, artifacts_dir, state.secrets)
+        except (PlaywrightError, OSError):
+            logger.error("could not relaunch headed for takeover", exc_info=True)
+            live.lease.release()  # the run carries on headless; do not keep the display locked
+            return None
+    if not await takeover.pause_run(factory, run.id, _pause_reason(step, result)):
+        return takeover.Resolution(takeover.ResolutionKind.ENDED)
+    loop = asyncio.get_running_loop()
+    paused_at = loop.time()
+    resolution = await takeover.wait_for_resume(
+        factory,
+        run.id,
+        step.order,
+        guard=guards.TakeoverGuard.from_settings(settings),
+        poll_interval_seconds=settings.takeover_poll_interval_seconds,
+        should_stop=should_stop,
+    )
+    state.guard.credit_pause(loop.time() - paused_at)
+    return resolution
+
+
+def _ended_outcome(resolution: takeover.Resolution, step: WorkflowStep) -> RunOutcome | None:
+    """The outcome when the wait did not end in a resume; None to carry on."""
+    match resolution.kind:
+        case takeover.ResolutionKind.ENDED:
+            return RunOutcome(RunStatus.CANCELLED, CANCELLED_BY_USER)
+        case takeover.ResolutionKind.STOPPED:
+            return RunOutcome(RunStatus.FAILED, WORKER_STOPPED)
+        case takeover.ResolutionKind.TIMED_OUT:
+            # Nobody fixed the step, so it counts against it for the breaker like a failure.
+            return RunOutcome(
+                RunStatus.FAILED, guards.REASON_TAKEOVER_TIMEOUT, failed_step_id=step.id
+            )
+        case _:
+            return None
+
+
+async def _run_step(
+    factory: SessionFactory,
+    run: Run,
+    context: StepContext,
+    executor: StepExecutor,
+    state: RunState,
+) -> tuple[StepResult, guards.GuardViolation | None]:
+    """Run one step and record its row at once. A limit hit mid-step still leaves a failed row."""
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    violation: guards.GuardViolation | None = None
+    try:
+        result = await _execute_within_deadline(executor, context, state.guard)
+    except guards.GuardViolation as caught:
+        violation = caught
+        result = StepResult(status=StepStatus.FAILED, error=caught.reason)
+    elapsed = int((loop.time() - started) * 1000)
+    await _record_step(factory, run, context.step, result, elapsed, state.ai_calls)
+    return result, violation
+
+
+def _failure_outcome(
+    step: WorkflowStep, result: StepResult, violation: guards.GuardViolation | None
+) -> RunOutcome:
+    """Only an exhausted heal budget counts against the step for the breaker; the clock does not."""
+    if violation is None:
+        return RunOutcome(
+            RunStatus.FAILED, _short(result.error or "step_failed"), failed_step_id=step.id
+        )
+    blamed = step.id if isinstance(violation, guards.HealBudgetExhausted) else None
+    return RunOutcome(RunStatus.FAILED, violation.reason, failed_step_id=blamed)
+
+
 async def _run_steps(
     factory: SessionFactory,
     run: Run,
     plan: _Plan,
-    page: Page,
+    live: _Browser,
     executor: StepExecutor,
     should_stop: Callable[[], bool],
     settings: Settings,
@@ -212,24 +397,24 @@ async def _run_steps(
     state: RunState,
     tolerant_steps: frozenset[int],
 ) -> RunOutcome:
-    loop = asyncio.get_running_loop()
     healer = AiHealer(factory, settings)
     plan_steps = {step.order: step for step in plan.steps}
-    for step in plan.steps:
+    index = 0
+    while index < len(plan.steps):
+        step = plan.steps[index]
         if should_stop():
             return RunOutcome(RunStatus.FAILED, WORKER_STOPPED)
         if await _is_cancelled(factory, run.id):
             return RunOutcome(RunStatus.CANCELLED, CANCELLED_BY_USER)
         try:
             state.guard.start_step()
-        except guards.GuardViolation as violation:
-            return RunOutcome(RunStatus.FAILED, violation.reason)
-        started = loop.time()
+        except guards.GuardViolation as limit:
+            return RunOutcome(RunStatus.FAILED, limit.reason)
         context = StepContext(
             run.id,
             plan.workflow,
             step,
-            page,
+            live.page,
             plan.credential,
             profile=plan.profile,
             profile_files=plan.profile_files,
@@ -240,22 +425,28 @@ async def _run_steps(
             session_tolerant=step.order in tolerant_steps,
             healer=healer,
         )
-        try:
-            result = await _execute_within_deadline(executor, context, state.guard)
-        except guards.GuardViolation as violation:
-            # A limit hit mid-step still leaves a failed run_steps row for that step. Only an
-            # exhausted heal budget counts against the step for the breaker; the clock does not.
-            failed = StepResult(status=StepStatus.FAILED, error=violation.reason)
-            elapsed = int((loop.time() - started) * 1000)
-            await _record_step(factory, run, step, failed, elapsed, state.ai_calls)
-            blamed = step.id if isinstance(violation, guards.HealBudgetExhausted) else None
-            return RunOutcome(RunStatus.FAILED, violation.reason, failed_step_id=blamed)
-        elapsed = int((loop.time() - started) * 1000)
-        await _record_step(factory, run, step, result, elapsed, state.ai_calls)
-        if result.status == StepStatus.FAILED:
-            return RunOutcome(
-                RunStatus.FAILED, _short(result.error or "step_failed"), failed_step_id=step.id
+        result, violation = await _run_step(factory, run, context, executor, state)
+        if result.status != StepStatus.FAILED:
+            index += 1
+            continue
+        needs_human = isinstance(violation, guards.HealBudgetExhausted) or (
+            violation is None and result.needs_human
+        )
+        resolution = (
+            await _hand_to_human(
+                factory, run, step, result, live, state, settings, artifacts_dir, should_stop
             )
+            if needs_human
+            else None
+        )
+        if resolution is None:
+            return _failure_outcome(step, result, violation)
+        if (ended := _ended_outcome(resolution, step)) is not None:
+            return ended
+        if resolution.step_done:
+            index += 1
+        else:
+            plan.steps[index] = plan_steps[step.order] = await _reload_step(factory, step)
     return RunOutcome(RunStatus.SUCCESS)
 
 
@@ -322,6 +513,7 @@ async def _finalize(
                 stored.finished_at = func.now()
             stored.trace_path = outcome.trace
             stored.takeover_active = False
+            stored.pause_reason = None
         if credential is not None:
             stored_credential = await session.get(Credential, credential.id)
             if stored_credential is not None:
@@ -388,6 +580,39 @@ async def _drop_session(
     logger.info("saved session cleared", extra={"credential_id": str(credential.id)})
 
 
+def _display_wait_outcome(reason: str) -> RunOutcome:
+    if reason == CANCELLED_BY_USER:
+        return RunOutcome(RunStatus.CANCELLED, CANCELLED_BY_USER)
+    return RunOutcome(RunStatus.FAILED, reason)
+
+
+def _wants_headed(plan: _Plan, run: Run, settings: Settings) -> bool:
+    """A run asked to be headed stays headed even when its workflow is headless."""
+    return bool(run.headed or plan.workflow.headed) and settings.takeover_enabled
+
+
+async def _open_browser(
+    contexts: ContextFactory,
+    saved_state: dict[str, Any] | None,
+    lease: DisplayLease,
+    *,
+    headed: bool,
+) -> _Browser:
+    # Headless is the plain call, so a context factory without the `headed` option still works.
+    context = (
+        await contexts.new_context(saved_state, headed=True)
+        if headed
+        else await contexts.new_context(saved_state)
+    )
+    try:
+        await context.tracing.start(screenshots=True, snapshots=True)
+        page = await context.new_page()
+    except BaseException:
+        await context.close()
+        raise
+    return _Browser(contexts, context, page, headed, lease)
+
+
 async def execute_run(
     factory: SessionFactory,
     contexts: ContextFactory,
@@ -397,8 +622,13 @@ async def execute_run(
     should_stop: Callable[[], bool] = lambda: False,
     executor: StepExecutor = execute_step,
     settings: Settings | None = None,
+    display_gate: DisplayGate | None = None,
 ) -> RunOutcome:
-    """Run a claimed run to a final status. Cancellation marks the run `worker_stopped`."""
+    """Run a claimed run to a final status. Cancellation marks the run `worker_stopped`.
+
+    A run on the virtual display holds `display_gate` until its context is closed, because the
+    worker has one screen and runs on it must not overlap.
+    """
     async with factory() as session:
         plan = await _load_plan(session, run, artifacts_dir)
     if plan is None:
@@ -421,24 +651,36 @@ async def execute_run(
     run_state = RunState(guard=guards.RunGuard.from_settings(settings))
     outcome = RunOutcome(RunStatus.FAILED, "internal_error")
     cancelled: asyncio.CancelledError | None = None
-    context: BrowserContext | None = None
+    live: _Browser | None = None
+    lease = DisplayLease(display_gate or DisplayGate())
     trace_file = browser.trace_path(artifacts_dir, run.id)
     try:
-        context = await contexts.new_context(saved_state)
-        await context.tracing.start(screenshots=True, snapshots=True)
-        page = await context.new_page()
-        outcome = await _run_steps(
-            factory,
-            run,
-            plan,
-            page,
-            executor,
-            should_stop,
-            settings,
-            artifacts_dir,
-            run_state,
-            tolerant_steps,
+        wait_failed = (
+            await lease.acquire(
+                _display_interrupt(factory, run, run_state.guard, should_stop),
+                settings.takeover_poll_interval_seconds,
+            )
+            if _wants_headed(plan, run, settings)
+            else None
         )
+        if wait_failed is not None:
+            outcome = _display_wait_outcome(wait_failed)
+        else:
+            live = await _open_browser(
+                contexts, saved_state, lease, headed=_wants_headed(plan, run, settings)
+            )
+            outcome = await _run_steps(
+                factory,
+                run,
+                plan,
+                live,
+                executor,
+                should_stop,
+                settings,
+                artifacts_dir,
+                run_state,
+                tolerant_steps,
+            )
     except asyncio.CancelledError as exc:
         outcome, cancelled = RunOutcome(RunStatus.FAILED, WORKER_STOPPED), exc
     except Exception as exc:
@@ -446,16 +688,19 @@ async def execute_run(
         outcome = RunOutcome(RunStatus.FAILED, _short(f"{type(exc).__name__}: {exc}"))
     finally:
         # Shielded so a cancellation still saves artifacts and closes the context.
-        if context is not None:
-            outcome.trace = await asyncio.shield(
-                _finish_context(
-                    context,
-                    trace_file=trace_file,
-                    state_file=state_file,
-                    save_state=outcome.status == RunStatus.SUCCESS,
-                    secrets=run_state.secrets,
+        try:
+            if live is not None:
+                outcome.trace = await asyncio.shield(
+                    _finish_context(
+                        live.context,
+                        trace_file=trace_file,
+                        state_file=state_file,
+                        save_state=outcome.status == RunStatus.SUCCESS,
+                        secrets=run_state.secrets,
+                    )
                 )
-            )
+        finally:
+            lease.release()
     if saved_state is not None and _session_failed(outcome) and plan.credential:
         await asyncio.shield(_drop_session(factory, plan.credential, artifacts_dir))
     if outcome.status == RunStatus.SUCCESS and plan.credential and state_file:

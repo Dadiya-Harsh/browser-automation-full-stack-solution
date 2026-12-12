@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import __version__
-from app.api import auth, credentials, documents, heals, health, profiles, runs, workflows
+from app.api import auth, credentials, documents, heals, health, internal, profiles, runs, workflows
 from app.config import get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(workflows.router, prefix=API_PREFIX)
     app.include_router(runs.router, prefix=API_PREFIX)
     app.include_router(heals.router, prefix=API_PREFIX)
+    app.include_router(internal.router, prefix=API_PREFIX)
     return app
 
 

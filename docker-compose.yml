@@ -39,6 +39,15 @@ x-backend-env: &backend-env
   PRUNER_TOKEN_BUDGET: ${PRUNER_TOKEN_BUDGET:-2500}
   PRUNER_MAX_TEXT_CHARS: ${PRUNER_MAX_TEXT_CHARS:-60}
   PRUNER_MAX_LINE_CHARS: ${PRUNER_MAX_LINE_CHARS:-240}
+  TAKEOVER_ENABLED: ${TAKEOVER_ENABLED:-true}
+  TAKEOVER_TIMEOUT_MINUTES: ${TAKEOVER_TIMEOUT_MINUTES:-15}
+  TAKEOVER_POLL_INTERVAL_SECONDS: ${TAKEOVER_POLL_INTERVAL_SECONDS:-1}
+  LIVE_TICKET_TTL_SECONDS: ${LIVE_TICKET_TTL_SECONDS:-300}
+  DISPLAY_WIDTH: ${DISPLAY_WIDTH:-1280}
+  DISPLAY_HEIGHT: ${DISPLAY_HEIGHT:-800}
+  NOVNC_HOST: ${NOVNC_HOST:-worker}
+  NOVNC_PORT: ${NOVNC_PORT:-6080}
+  NOVNC_VIEW_PORT: ${NOVNC_VIEW_PORT:-6081}
 
 services:
   postgres:
@@ -95,7 +104,11 @@ services:
     pull_policy: never
     restart: unless-stopped
     command: ["python", "-m", "app.engine.worker"]
-    environment: *backend-env
+    # Xvfb (started by the worker) draws on this display. noVNC ports stay unpublished: only
+    # the frontend's nginx reaches them over the internal network.
+    environment:
+      <<: *backend-env
+      DISPLAY: ":99"
     # Chromium needs more shared memory than Docker's 64 MB default.
     shm_size: 1gb
     init: true

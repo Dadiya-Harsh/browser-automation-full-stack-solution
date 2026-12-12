@@ -328,4 +328,48 @@ async def test_runner_cuts_a_slow_step_off_at_the_run_deadline(
 
 
 def _settings(**overrides: Any) -> Settings:
-    return get_settings().model_copy(update={"breaker_failures_in_a_row": THRESHOLD, **overrides})
+    # Takeover is off: these cover the failure path; pausing is in test_takeover_runner.
+    return get_settings().model_copy(
+        update={"breaker_failures_in_a_row": THRESHOLD, "takeover_enabled": False, **overrides}
+    )
+
+
+def test_takeover_guard_times_out_an_unanswered_pause() -> None:
+    clock = FakeClock()
+    guard = guards.TakeoverGuard(timeout_seconds=900, clock=clock)
+
+    clock.now = 899
+    guard.check()
+    clock.now = 900
+    with pytest.raises(GuardViolation) as raised:
+        guard.check()
+
+    assert raised.value.reason == guards.REASON_TAKEOVER_TIMEOUT
+
+
+def test_takeover_guard_restart_gives_a_fresh_window() -> None:
+    clock = FakeClock()
+    guard = guards.TakeoverGuard(timeout_seconds=900, clock=clock)
+    clock.now = 800
+
+    guard.restart()
+    clock.now = 1600
+    guard.check()
+
+    assert guard.elapsed_seconds() == 800
+
+
+def test_takeover_guard_default_is_fifteen_minutes() -> None:
+    assert guards.TakeoverGuard.from_settings(get_settings()).timeout_seconds == 900
+
+
+def test_pause_time_does_not_count_toward_the_run_time_limit() -> None:
+    clock = FakeClock()
+    guard = _guard(clock, max_run_seconds=60.0)
+
+    clock.now = 50
+    guard.credit_pause(40)
+    clock.now = 70
+
+    assert guard.remaining_seconds() == 30
+    guard.start_step()

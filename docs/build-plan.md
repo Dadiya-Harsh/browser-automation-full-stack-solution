@@ -107,7 +107,7 @@ Order: `workflows-api` → `worker-loop` → `actions`; `runs-api` ∥ with `act
 - `extract_table` rows are not stored (no column). Needs a schema change (ask first).
 - Deleting a credential leaves its session file on disk (`delete_credential` needs `settings`).
 - Credential host check compares hostname only, not port. `paginate` `repeat_steps` meaning is unconfirmed.
-- `POST /workflows/{id}/run` accepts `headed` but ignores it (no `runs.headed` column; the worker could read the workflow's `headed`).
+- `POST /workflows/{id}/run` accepted `headed` but ignored it; fixed in `takeover-followups` with a nullable `runs.headed` column.
 - Credentials, profiles and documents are not scoped per user (the schema has no `user_id`); fine while single-tenant.
 - `GET /run-steps/{id}`, `/run-steps/{id}/pruned-dom` and the heals endpoints arrive with Phase 5 and 6.
 
@@ -145,9 +145,16 @@ Order: `pruner` ∥ `guards-breaker` → `healer` → `heals-api`.
 
 ## Phase 6 — Human takeover  ∥ Phase 5
 
-- [ ] **live-takeover**: headed Chromium under Xvfb + x11vnc + noVNC in the worker image; `paused` state when heal budget runs out; `/runs/{id}/live` ticket, nginx `/vnc` proxy with `auth_request`; takeover / resume (`mark_step_done`, `new_selector`) / timeout
+- [x] **live-takeover**: headed Chromium under Xvfb + x11vnc + noVNC in the worker image; `paused` state when heal budget runs out; `/runs/{id}/live` ticket, nginx `/vnc` proxy with `auth_request`; takeover / resume (`mark_step_done`, `new_selector`) / timeout
 
 **Done when:** with "remove submit button" on, the run pauses, the live view shows the browser, finishing by hand + Resume completes the run, and an unanswered pause times out.
+
+**Phase 6 status: done and verified end to end** (`e2e-verifier`, main `15e59c0`, real Groq model): with "remove submit button" on, the seeded run paused at step 20 (`heal_no_match`) with screenshot, DOM and pruned DOM kept; `/live` gave a view-only ticket, noVNC loaded through nginx `/vnc` and the websocket handshake worked; bad, tampered and expired tickets got 401 and the noVNC ports are not reachable from the host; after takeover the step was finished by hand over VNC, Resume ended the run `success`; an unanswered pause failed with `takeover_timeout` and cancel ended `cancelled`; the unmodified seed still passes on v1 with 0 AI calls and a second headed run waits for the display. Gaps found and fixed in `takeover-followups`: the run request's `headed` field was ignored (now stored in `runs.headed`; `true` forces a headed run) and an existing demo workflow stayed headless, so a pause lost the filled form (the seed now switches it to headed on startup).
+
+Follow-ups carried to `security-pass` (Phase 10), none blocking the demo:
+- The worker's noVNC/websockify ports (6080 read-write, 6081 view-only) have no VNC password and nginx's ticket check is the only guard. Add a per-connection ticket check inside websockify (token plugin that rechecks the run state) and stop the worker's Chromium reaching `127.0.0.1:6080-6081`, so a hostile page the automation visits cannot drive the shared display.
+- A read-write websocket stays open after Resume, cancel or run end until the 10 minute nginx idle timeout. Close the read-write channel when a takeover ends (restart the read-write x11vnc/websockify or use the same token plugin).
+- `DisplayLease` release can run before the context close finishes if the run is cancelled a second time during the shielded close; release it in a done-callback of the shielded task.
 
 ---
 
@@ -160,6 +167,8 @@ Order: `pruner` ∥ `guards-breaker` → `healer` → `heals-api`.
 - [ ] **dashboard-settings-extension**: settings page; extension page (download, connection status, tokens, mapping logs; after Phase 8 backend parts)
 
 **Done when:** every screen from the design prompt exists with loading, empty and error states; the full demo can be run from the dashboard alone.
+
+**Phase 7 status:** `dashboard-shell`, `dashboard-data` and `dashboard-workflows` are merged (frontend tests and build pass). `dashboard-runs` is unblocked: the Phase 4–6 backend it needs (runs, run-steps, heals, `/runs/{id}/takeover|resume|live`) is merged and e2e-verified. The live view loads `/vnc/vnc.html?ticket=...` from the `ws_url` returned by `GET /runs/{id}/live` (view-only until takeover). `dashboard-settings-extension` waits for the Phase 8 backend.
 
 ---
 

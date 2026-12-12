@@ -219,6 +219,7 @@ async def cancel_run(session: AsyncSession, run_id: uuid.UUID) -> RunDetail:
     run.finished_at = func.now()
     run.error = CANCELLED_BY_USER
     run.takeover_active = False
+    run.pause_reason = None
     await session.commit()
     await session.refresh(run)
     logger.info("run cancelled", extra={"run_id": str(run.id)})

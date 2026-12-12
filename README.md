@@ -120,6 +120,14 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `PRUNER_TOKEN_BUDGET` | no | `2500` | Token budget (characters / 4) for the numbered element list sent to the AI when healing. Lowest-ranked lines are dropped first |
 | `PRUNER_MAX_TEXT_CHARS` | no | `60` | Visible text and label length per element before it is cut |
 | `PRUNER_MAX_LINE_CHARS` | no | `240` | Hard cap on one rendered element line |
+| `TAKEOVER_ENABLED` | no | `true` | When a run needs a human (heal budget used up, or the AI found no match) it pauses for takeover. Set `false` to fail it instead, for a worker without a display |
+| `TAKEOVER_TIMEOUT_MINUTES` | no | `15` | A paused run nobody answers fails with `takeover_timeout`. Starting a takeover restarts the clock. Paused time does not count toward `MAX_RUN_MINUTES` |
+| `TAKEOVER_POLL_INTERVAL_SECONDS` | no | `1` | How often the worker checks a paused run for resume, cancel or timeout |
+| `LIVE_TICKET_TTL_SECONDS` | no | `300` | Lifetime of a live-view ticket (`GET /runs/{id}/live`). Tickets are signed with `JWT_SECRET` and can be reused until they expire |
+| `DISPLAY` | no | `:99` | X display the worker's Xvfb creates and the headed browser draws on (fixed to `:99` on the worker in Compose; change it only when you run the worker outside Docker) |
+| `DISPLAY_WIDTH` / `DISPLAY_HEIGHT` | no | `1280` / `800` | Size of the virtual screen and the browser window |
+| `NOVNC_HOST` | no | `worker` | Host nginx uses to reach the worker's noVNC servers on the internal network |
+| `NOVNC_PORT` / `NOVNC_VIEW_PORT` | no | `6080` / `6081` | Read-write and view-only noVNC ports inside the worker container. Never published |
 | `POSTGRES_VERSION` | yes | `16.16` | Postgres image tag |
 | `PLAYWRIGHT_VERSION` | yes | `1.66.0` | Playwright image tag. Must match the `playwright` pin in `backend/pyproject.toml` |
 | `UV_VERSION` | yes | `0.13.14` | `uv` image tag used to install backend dependencies |
@@ -160,6 +168,12 @@ Chrome doesn't let websites install extensions, so it's loaded manually:
 5. In the admin panel, enable **tricky popup**. Run again. The popup blocks a step, the simple close fails, the AI finds the right button, and the heal is saved. Run once more: the popup closes with no AI call.
 6. Enable **injection text**. Run again. The hidden "ignore your instructions" text on the page doesn't change what the AI picks, and no credential goes into the wrong field.
 7. Enable **remove submit button**. Run again. The run pauses, open the live view, click **Take over**, finish the step by hand, then **Resume**.
+   The seeded workflow is `headed` (the backend sets the demo workflow to headed on every start, so a headless setting on it does not survive a restart; other workflows are never touched), so the paused browser still holds the form the run filled in. A run started with `"headed": true` is headed for that run even when its workflow is headless. A **headless** workflow that pauses is relaunched headed on the worker's virtual display with the same URL and login session; text typed into a form but not yet saved is lost in that case. The live view is view-only until you click **Take over**, and a pause nobody answers fails the run with `takeover_timeout` after `TAKEOVER_TIMEOUT_MINUTES`.
+   Live takeover limits (local demo scope):
+   - **One headed run at a time per worker.** The worker has a single virtual screen, so a headed run (or a headless run that pauses and relaunches headed) holds it until it finishes. Another run that needs it waits its turn, still honoring cancel, shutdown and `MAX_RUN_MINUTES`; headless runs do not use the display, but a run waiting for it occupies one of the worker's concurrency slots (`WORKER_CONCURRENCY`), so other runs can be delayed while it waits. A paused run holds the screen until it is resumed, cancelled or times out. If Xvfb, x11vnc or websockify dies, the worker logs an error and runs that need the screen fail with `display_unavailable`.
+   - A run you finish by hand counts as a success for the circuit breaker, so it resets that step's consecutive-failure count. An unanswered pause (`takeover_timeout`) counts as a failure.
+   - The `/vnc/` websocket is dropped after 10 minutes without traffic (nginx `proxy_read_timeout`); reopen the live view for a new ticket. The cookie lifetime in `frontend/nginx.conf.template` is fixed at 300 seconds, so change it by hand if you change `LIVE_TICKET_TTL_SECONDS`.
+   - When the worker is down, nginx's `error_log` can print the ticket URL. The noVNC ports on the worker are open to the compose network with no VNC password and are never published; do not expose them.
 8. Start two workflows at the same time with different logins. Each run keeps its own session: neither sees the other's cookies.
 
 ## Project structure
@@ -180,7 +194,7 @@ Chrome doesn't let websites install extensions, so it's loaded manually:
 │       ├── models/           # SQLAlchemy
 │       ├── schemas/          # Pydantic
 │       ├── services/         # llm, crypto, credentials, profiles, documents, extraction, storage
-│       └── engine/           # worker, queue, scheduler, runner, steps, actions, modals, templates, artifacts, pruner, guards, healer, heal_prompt, heal_verify
+│       └── engine/           # worker, queue, scheduler, runner, steps, actions, modals, templates, artifacts, pruner, guards, healer, heal_prompt, heal_verify, takeover, display
 ├── frontend/                 # React dashboard
 ├── extension/                # Chrome MV3 extension
 └── mock-portal/              # test SPA for the demo
@@ -252,6 +266,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 - AI keys live only in the backend `.env`. The extension never holds them.
 - Extension tokens are stored hashed, limited to profile reading and form mapping, and revocable from the dashboard.
 - Page text sent to the AI is treated as untrusted data. The AI can only pick an element from a numbered list, and every answer is checked before use.
+- The live view (noVNC) is never published. nginx serves it at `/vnc/` only with a signed, short-lived ticket that the backend checks on every request, including the websocket upgrade. View-only is enforced on the server by a second, read-only VNC server, not by the browser client.
 - The extension only runs on the tab you click it on and never sends full page HTML.
 
 More in [`docs/architecture-plan.md`](./docs/architecture-plan.md).

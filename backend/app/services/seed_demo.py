@@ -244,6 +244,8 @@ async def _add_workflow(session: AsyncSession, credential: Credential, profile: 
         start_url=START_URL,
         credential_id=credential.id,
         profile_id=profile.id,
+        # Headed so a pause keeps the form the run filled in (a headless run relaunches headed).
+        headed=True,
     )
     session.add(workflow)
     await session.flush()
@@ -254,12 +256,22 @@ async def _add_workflow(session: AsyncSession, credential: Credential, profile: 
 
 
 async def seed_demo_workflow(engine: AsyncEngine, settings: Settings) -> bool:
-    """Create the demo workflow if absent. Returns True when it was added."""
+    """Create the demo workflow if absent. Returns True when it was added.
+
+    An existing demo workflow that is not headed gets only `headed` switched on, on every start:
+    the seed cannot tell an old seed from a deliberate headless choice, and this workflow is
+    demo-only, so the pause demo keeps the form the run filled in.
+    """
     if not settings.fernet_key.get_secret_value():
         logger.warning("FERNET_KEY is empty: skipping the demo workflow and credential seed")
         return False
     async with AsyncSession(engine, expire_on_commit=False) as session:
-        if await session.scalar(select(Workflow.id).where(Workflow.name == WORKFLOW_NAME)):
+        existing = await session.scalar(select(Workflow).where(Workflow.name == WORKFLOW_NAME))
+        if existing is not None:
+            if not existing.headed:
+                existing.headed = True
+                await session.commit()
+                logger.info("demo workflow switched to headed")
             return False
         credential = await _get_or_create_credential(session, settings)
         document = await _ensure_resume(session, settings.artifacts_dir)

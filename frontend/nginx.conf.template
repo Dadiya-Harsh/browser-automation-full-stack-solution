@@ -1,3 +1,28 @@
+# The ticket comes from the query string (page and websocket) or, for noVNC's own assets, from
+# the cookie set on the first response. `$request_uri` is the client's URI even inside nginx's
+# auth subrequest, which has no query string of its own. Only ticket characters are captured.
+map $request_uri $vnc_ticket_arg {
+    default "";
+    "~[?&]ticket=(?<ticket>[A-Za-z0-9_.-]+)" $ticket;
+}
+
+map $vnc_ticket_arg $vnc_ticket {
+    default $vnc_ticket_arg;
+    ""      $cookie_vnc_ticket;
+}
+
+# Max-Age is a literal because compose only passes BACKEND_PORT to envsubst; keep it in step
+# with LIVE_TICKET_TTL_SECONDS (300) by hand.
+map $vnc_ticket_arg $vnc_ticket_cookie {
+    default "vnc_ticket=$vnc_ticket_arg; Path=/vnc/; HttpOnly; SameSite=Strict; Max-Age=300";
+    ""      "";
+}
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ""      close;
+}
+
 server {
     listen 80;
     server_name _;
@@ -12,6 +37,42 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Only nginx's own auth subrequests may reach the ticket check.
+    location /api/internal/ {
+        return 404;
+    }
+
+    location = /_vnc_auth {
+        internal;
+        proxy_pass http://backend:${BACKEND_PORT}/api/internal/vnc-auth;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Vnc-Ticket $vnc_ticket;
+    }
+
+    # Live view: noVNC in the worker, reachable only here and only with a valid ticket. The
+    # backend answers with the upstream to use (read-write or view-only), so a view-only ticket
+    # never reaches the server that accepts input. Works for the websocket upgrade request too.
+    location /vnc/ {
+        # The ticket is in the query string, so keep this path out of the access log.
+        access_log off;
+        auth_request /_vnc_auth;
+        auth_request_set $vnc_upstream $upstream_http_x_vnc_upstream;
+        add_header Set-Cookie $vnc_ticket_cookie;
+        # The worker's address is looked up per request through Docker's DNS.
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        rewrite ^/vnc/(.*)$ /$1 break;
+        proxy_pass http://$vnc_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_buffering off;
+        # An idle limit, not a session cap: it bounds how long a silent websocket (including a
+        # read-write one) can outlive its takeover. noVNC reconnects with a fresh ticket.
+        proxy_read_timeout 10m;
     }
 
     # Single-page app: unknown paths fall back to index.html so client-side routes work.

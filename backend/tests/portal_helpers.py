@@ -38,6 +38,8 @@ def portal_settings(artifacts_dir: Path) -> Settings:
             "groq_api_key": SecretStr(""),
             "gemini_api_key": SecretStr(""),
             "artifacts_dir": artifacts_dir,
+            # The test container has no display, so runs stay headless even for a headed workflow.
+            "takeover_enabled": False,
         }
     )
 

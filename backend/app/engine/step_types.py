@@ -104,6 +104,8 @@ class StepResult:
     output: dict[str, Any] | None = None
     pruned_dom_path: str | None = None
     heal_id: uuid.UUID | None = None
+    # The step failed in a way only a human can settle (healing gave up); the runner may pause.
+    needs_human: bool = False
 
 
 StepExecutor = Callable[["StepContext"], Awaitable[StepResult]]

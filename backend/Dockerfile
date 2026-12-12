@@ -18,6 +18,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_LINK_MODE=copy \
     PATH=/opt/venv/bin:$PATH
 
+# Live takeover (worker only, but one image): a virtual display (Xvfb), a VNC server on it
+# (x11vnc, run twice: read-write and view-only) and noVNC + websockify to reach it from a browser.
+# Versions are pinned to the noble archive; bump them together with the base image.
+ARG XVFB_VERSION=2:21.1.12-1ubuntu1.9
+ARG X11VNC_VERSION=0.9.16-10
+ARG NOVNC_VERSION=1:1.3.0-2
+ARG WEBSOCKIFY_VERSION=0.10.0+dfsg1-5build2
+RUN apt-get update     && apt-get install -y --no-install-recommends         xvfb=${XVFB_VERSION} x11vnc=${X11VNC_VERSION}         novnc=${NOVNC_VERSION} websockify=${WEBSOCKIFY_VERSION}     && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Dependencies first so source edits don't invalidate this layer. --frozen installs exactly uv.lock.

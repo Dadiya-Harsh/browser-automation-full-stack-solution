@@ -327,6 +327,7 @@ async def queue_run(
         status=RunStatus.QUEUED,
         trigger=RunTrigger.MANUAL,
         profile_id=profile_id,
+        headed=body.headed,
     )
     session.add(run)
     await session.commit()

@@ -12,8 +12,16 @@ from app.core.pagination import Page, PageParamsDep
 from app.models import User
 from app.models.enums import RunTrigger
 from app.schemas.heals import PrunedDomRead
-from app.schemas.runs import DownloadList, RunDetail, RunRead, RunStepDetail
+from app.schemas.runs import (
+    DownloadList,
+    LiveTicket,
+    ResumeRequest,
+    RunDetail,
+    RunRead,
+    RunStepDetail,
+)
 from app.services import runs as run_service
+from app.services import takeover as takeover_service
 
 router = APIRouter(tags=["runs"])
 
@@ -62,6 +70,25 @@ async def read_run(run_id: uuid.UUID, _user: CurrentUser, session: SessionDep) -
 @router.post("/runs/{run_id}/cancel", response_model=RunDetail, status_code=status.HTTP_200_OK)
 async def cancel_run(run_id: uuid.UUID, _user: CurrentUser, session: SessionDep) -> RunDetail:
     return await run_service.cancel_run(session, run_id)
+
+
+@router.post("/runs/{run_id}/takeover", response_model=RunDetail, status_code=status.HTTP_200_OK)
+async def start_takeover(run_id: uuid.UUID, _user: CurrentUser, session: SessionDep) -> RunDetail:
+    return await takeover_service.start_takeover(session, run_id)
+
+
+@router.post("/runs/{run_id}/resume", response_model=RunDetail, status_code=status.HTTP_200_OK)
+async def resume_run(
+    run_id: uuid.UUID, body: ResumeRequest, _user: CurrentUser, session: SessionDep
+) -> RunDetail:
+    return await takeover_service.resume_run(session, run_id, body)
+
+
+@router.get("/runs/{run_id}/live", response_model=LiveTicket, status_code=status.HTTP_200_OK)
+async def live_view_ticket(
+    run_id: uuid.UUID, _user: CurrentUser, session: SessionDep, settings: SettingsDep
+) -> LiveTicket:
+    return await takeover_service.issue_live_ticket(session, run_id, settings)
 
 
 @router.get("/runs/{run_id}/trace", response_model=None, status_code=status.HTTP_200_OK)

@@ -24,7 +24,7 @@ Read these only when the task needs them.
 | `mock-portal` | Vite SPA | Test site with v1 and v2 layouts for the healing demo |
 | `extension` | Chrome MV3, TypeScript, Vite | Maps form fields to profiles via the backend, fills after user review |
 
-Backend layout: `app/api` routers · `app/schemas` Pydantic · `app/models` SQLAlchemy · `app/services` llm, crypto, credentials, profiles, documents, extraction, workflows, runs, heals, storage, seed_demo · `app/engine` worker, queue, scheduler, browser, runner, steps, step_types, actions, modals, templates, artifacts, pruner, guards, healer, heal_prompt, heal_verify (Phase 6 adds live takeover).
+Backend layout: `app/api` routers · `app/schemas` Pydantic · `app/models` SQLAlchemy · `app/services` llm, crypto, credentials, profiles, documents, extraction, workflows, runs, heals, storage, seed_demo · `app/engine` worker, queue, scheduler, browser, runner, steps, step_types, actions, modals, templates, artifacts, pruner, guards, healer, heal_prompt, heal_verify, takeover, display; `app/services` also live_ticket, takeover.
 
 ## Commands
 

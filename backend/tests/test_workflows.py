@@ -592,6 +592,26 @@ async def test_run_accepts_profile_override(
     assert run.profile_id == profile.id
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [(None, None), ({}, None), ({"headed": True}, True), ({"headed": False}, False)],
+)
+async def test_run_records_the_headed_request(
+    client: httpx.AsyncClient,
+    session: AsyncSession,
+    body: dict[str, bool] | None,
+    expected: bool | None,
+) -> None:
+    created = await _create(client)
+
+    response = await client.post(f"{WORKFLOWS}/{created['id']}/run", json=body)
+
+    assert response.status_code == 202
+    run = await session.get(Run, uuid.UUID(response.json()["run_id"]))
+    assert run is not None
+    assert run.headed is expected
+
+
 async def test_run_rejects_unknown_profile_override(client: httpx.AsyncClient) -> None:
     created = await _create(client)
 
