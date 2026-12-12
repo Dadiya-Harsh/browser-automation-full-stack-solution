@@ -8,6 +8,7 @@ export type Config = {
 
 export type Storage = {
   load(): Promise<Config>;
+  saveBackendUrl(backendUrl: string): Promise<void>;
   saveConnection(backendUrl: string, token: string): Promise<void>;
   clearToken(markReconnect: boolean): Promise<void>;
 };
@@ -24,6 +25,9 @@ export function createStorage(area: chrome.storage.StorageArea = chrome.storage.
         token: typeof token === "string" && token !== "" ? token : null,
         needsReconnect: stored[STORAGE_KEYS.needsReconnect] === true,
       };
+    },
+    async saveBackendUrl(backendUrl) {
+      await area.set({ [STORAGE_KEYS.backendUrl]: backendUrl });
     },
     async saveConnection(backendUrl, token) {
       await area.set({

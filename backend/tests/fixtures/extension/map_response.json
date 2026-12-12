@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-ext-map",
+  "object": "chat.completion",
+  "created": 1700000000,
+  "model": "test-model",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": "{\"mappings\": [{\"field_id\": \"af-country\", \"source_key\": \"country\", \"value\": \"IN\", \"confidence\": \"medium\", \"note\": \"Matched option text India\"}, {\"field_id\": \"af-bad-opt\", \"source_key\": \"country\", \"value\": \"ZZ\", \"confidence\": \"high\", \"note\": \"Invalid option\"}]}"
+      }
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 210,
+    "completion_tokens": 45,
+    "total_tokens": 255
+  }
+}

@@ -13,6 +13,18 @@ export function isSecureBackendUrl(url: URL): boolean {
   return url.protocol === "https:" || LOOPBACK_HOSTS.includes(url.hostname);
 }
 
+export function sitePermissionPattern(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (!ALLOWED_PROTOCOLS.includes(parsed.protocol)) {
+      return null;
+    }
+    return `${parsed.origin}/*`;
+  } catch {
+    return null;
+  }
+}
+
 export function validateBackendUrl(raw: string): BackendUrlResult {
   const trimmed = raw.trim();
   if (trimmed === "") {

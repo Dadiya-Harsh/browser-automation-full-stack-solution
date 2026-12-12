@@ -6,8 +6,9 @@ globs: extension/**
 # Chrome extension rules (Manifest V3, TypeScript)
 
 ## Manifest and permissions
-- Manifest V3 only. Permissions: `activeTab`, `scripting`, `storage`, `sidePanel`. Backend access through `optional_host_permissions`, requested at runtime with `chrome.permissions.request` from a user click.
-- No `<all_urls>` content scripts and no persistent host permissions for arbitrary sites. Inject scripts with `chrome.scripting.executeScript` only on the tab the user clicked.
+- Manifest V3 only. Permissions: `activeTab`, `scripting`, `storage`, `sidePanel`, `tabs`. `tabs` is approved so the side panel can follow the active tab's URL across tab switches; use it only for that and never read or store the URLs or titles of other tabs.
+- Backend access and per-site scanning go through `optional_host_permissions`, requested at runtime with `chrome.permissions.request` from a user click (the backend origin on Connect, a site's origin on Scan this page). Chrome keeps each grant until the user removes it, so request one origin at a time, never a wildcard.
+- No `<all_urls>` content scripts and no host permissions requested without a click. Inject scripts with `chrome.scripting.executeScript` only on the tab the user clicked.
 - Don't add a permission without asking first.
 
 ## Architecture

@@ -176,9 +176,9 @@ Follow-ups carried to `security-pass` (Phase 10), none blocking the demo:
 
 - [x] **ext-tokens-connect**: backend: tokens CRUD (paste-token flow), Bearer auth with scopes, `/extension/me`, `/extension/status`, `/extension/package`. The one-time-code "Connect" flow is a stretch goal
 - [x] **ext-shell**: MV3 manifest (activeTab, scripting, storage, sidePanel, optional host permissions), options page (backend URL + Connect + paste token), background service worker, typed messages, side panel skeleton with all states
-- [ ] **ext-scan-map**: content-script scanner; backend `/extension/profiles`, `/extension/documents` and `/extension/map` with a profile **or** a document as the source (rules first, AI for the rest, cache by form hash); side panel source picker with Profiles and Documents tabs; review table
-- [ ] **ext-fill**: native-setter fill for React/Angular/Vue inputs, selects, custom dropdowns, dates, checkboxes, file inputs; per-field results; in-page outlines; Rescan for multi-step
-- [ ] **ext-logs**: `/extension/mappings` save + dashboard mapping log endpoints
+- [x] **ext-scan-map**: content-script scanner; backend `/extension/profiles`, `/extension/documents` and `/extension/map` with a profile **or** a document as the source (rules first, AI for the rest, cache by form hash); side panel source picker with Profiles and Documents tabs; review table
+- [x] **ext-fill**: native-setter fill for React/Angular/Vue inputs, selects, custom dropdowns, dates, checkboxes, file inputs; per-field results; in-page outlines; Rescan for multi-step
+- [x] **ext-logs**: `/extension/mappings` save + dashboard mapping log endpoints
 
 Order: `ext-tokens-connect` ∥ `ext-shell` → `ext-scan-map` → `ext-fill` → `ext-logs`.
 

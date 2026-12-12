@@ -14,6 +14,7 @@ from app.api import (
     heals,
     health,
     internal,
+    mappings,
     profiles,
     runs,
     tokens,
@@ -82,6 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(heals.router, prefix=API_PREFIX)
     app.include_router(tokens.router, prefix=API_PREFIX)
     app.include_router(extension.router, prefix=API_PREFIX)
+    app.include_router(mappings.router, prefix=API_PREFIX)
     app.include_router(internal.router, prefix=API_PREFIX)
     return app
 

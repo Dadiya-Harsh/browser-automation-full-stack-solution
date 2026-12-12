@@ -24,6 +24,7 @@ export default defineConfig({
       input: {
         // The manifest points at these entry points by name, so keep their paths stable.
         background: "src/background/index.ts",
+        content: "src/content/index.ts",
         options: "src/options/options.html",
         sidepanel: "src/sidepanel/sidepanel.html",
       },

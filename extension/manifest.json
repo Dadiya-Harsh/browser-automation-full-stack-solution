@@ -3,7 +3,7 @@
   "name": "AutoFill Agent",
   "version": "0.1.0",
   "description": "Fills web forms from your saved AutoFill Agent profiles after you review the values.",
-  "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
+  "permissions": ["activeTab", "scripting", "storage", "sidePanel", "tabs"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "background.js",

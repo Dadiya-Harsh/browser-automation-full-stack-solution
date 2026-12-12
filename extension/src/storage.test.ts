@@ -25,6 +25,13 @@ describe("storage", () => {
     expect(await storage.load()).toEqual({ backendUrl: "http://localhost:8080", token: "tok", needsReconnect: false });
   });
 
+  it("saves only the URL and leaves the token alone", async () => {
+    const { area } = fakeArea({ token: "tok" });
+    const storage = createStorage(area);
+    await storage.saveBackendUrl("https://dash.example.com");
+    expect(await storage.load()).toMatchObject({ backendUrl: "https://dash.example.com", token: "tok" });
+  });
+
   it("clears the token, keeps the URL and records the reconnect flag", async () => {
     const { area } = fakeArea({ backendUrl: "http://x", token: "tok" });
     const storage = createStorage(area);
