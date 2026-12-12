@@ -1,6 +1,7 @@
 """Application settings, read once from environment variables."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -26,6 +27,18 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     # The demo account has a public password, so it is created only when this is turned on.
     seed_demo_user: bool = False
+
+    # Empty is allowed so the app boots without keys; llm.py and crypto.py refuse to run if empty.
+    groq_api_key: SecretStr = SecretStr("")
+    groq_model: str = ""
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_model: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    fernet_key: SecretStr = SecretStr("")
+
+    # Uploaded documents live here; in Compose this is the shared `artifacts` volume.
+    artifacts_dir: Path = Path("/data/artifacts")
 
     @property
     def database_url(self) -> URL:

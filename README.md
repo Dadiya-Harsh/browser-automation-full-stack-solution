@@ -30,7 +30,7 @@ Built for the MokshTech Full Stack AI Developer assessment (Assignment 04).
 | `postgres` | PostgreSQL 16 | internal only |
 | `mock-portal` | Test SPA with v1 / v2 layouts for the self-healing demo | `localhost:8090` |
 
-Details: [`ARCHITECTURE.md`](./ARCHITECTURE.md) · API contract: [`docs/API.md`](./docs/API.md)
+Details: [`docs/architecture-plan.md`](./docs/architecture-plan.md) · API contract: [`docs/API.md`](./docs/API.md)
 
 ## Tech stack
 
@@ -87,11 +87,11 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 | Variable | Required | Example | Notes |
 |---|---|---|---|
-| `GROQ_API_KEY` | yes | `gsk_...` | Primary LLM |
-| `GROQ_MODEL` | yes | set from Groq's model list | Kept in env so it can change without code changes |
-| `GEMINI_API_KEY` | yes | `AIza...` | Fallback LLM |
-| `GEMINI_MODEL` | yes | set from Gemini's model list | |
-| `FERNET_KEY` | yes | see above | Never commit this |
+| `GROQ_API_KEY` | AI features | `gsk_...` | Primary LLM. The stack boots without it, but document extraction fails with `ai_provider_error` |
+| `GROQ_MODEL` | AI features | `openai/gpt-oss-120b` | Kept in env so it can change without code changes. A provider with no key or model is skipped |
+| `GEMINI_API_KEY` | AI features | `AIza...` | Fallback LLM |
+| `GEMINI_MODEL` | AI features | `gemini-3.7-flash` | Pin a dated model, not a `-latest` alias |
+| `FERNET_KEY` | credentials | see above | Never commit this. Creating a credential returns a 500 while it is empty |
 | `JWT_SECRET` | yes | see above | Dashboard sessions |
 | `DB_DRIVER` | yes | `postgresql+asyncpg` | SQLAlchemy driver name |
 | `DB_HOST` | yes | `postgres` | Compose service name |
@@ -106,6 +106,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `COOKIE_SECURE` | no | `false` | Set `true` behind HTTPS so the session cookie is never sent over http |
 | `SEED_DEMO_USER` | no | `true` | Creates the public demo admin (`demo@autofill.local`) on start. `.env.example` turns it on for local use; the default is off, so keep it off on any public deployment |
 | `LOG_LEVEL` | no | `INFO` | Backend and worker log level |
+| `ARTIFACTS_DIR` | no | `/data/artifacts` | Where uploaded documents are stored. The default is the Compose `artifacts` volume mount, so leave it unset there |
 | `POSTGRES_VERSION` | yes | `16.16` | Postgres image tag |
 | `PLAYWRIGHT_VERSION` | yes | `1.66.0` | Playwright image tag. Must match the `playwright` pin in `backend/pyproject.toml` once it is added |
 | `UV_VERSION` | yes | `0.13.14` | `uv` image tag used to install backend dependencies |
@@ -147,23 +148,23 @@ Chrome doesn't let websites install extensions, so it's loaded manually:
 ```
 .
 ├── docker-compose.yml
-├── docker-compose.prod.yml   # production overrides (Traefik, no dev ports)
+├── docker-compose.prod.yml   # planned (Phase 10): production overrides, Traefik, no dev ports
 ├── .env.example
 ├── docs/                     # API.md (endpoint contracts), plans, design
-├── ARCHITECTURE.md           # design and trade-offs
+├── ARCHITECTURE.md           # planned (Phase 10); design lives in docs/architecture-plan.md for now
 ├── backend/                  # FastAPI app + worker (same image)
 │   ├── alembic.ini
 │   ├── migrations/
+│   ├── tests/
 │   └── app/
 │       ├── api/              # routers
 │       ├── models/           # SQLAlchemy
 │       ├── schemas/          # Pydantic
-│       ├── services/         # llm, crypto, extraction, field mapping
+│       ├── services/         # llm, crypto, credentials, profiles, documents, extraction, storage
 │       └── engine/           # worker, runner, actions, healer, pruner, guards
 ├── frontend/                 # React dashboard
 ├── extension/                # Chrome MV3 extension
-├── mock-portal/              # test SPA for the demo
-└── tests/
+└── mock-portal/              # test SPA for the demo
 ```
 
 ## Common commands
@@ -214,7 +215,7 @@ uv export --frozen --no-hashes --no-emit-project -o requirements-dev.txt
 
 ## Deployment
 
-Playwright needs a real container with a browser, so serverless platforms can't run the worker. Deploy the same Compose stack to any Linux server or VM:
+Playwright needs a real container with a browser, so serverless platforms can't run the worker. Deploy the same Compose stack to any Linux server or VM. `docker-compose.prod.yml` is added in Phase 10, so the command below won't work before then:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
@@ -234,7 +235,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 - Page text sent to the AI is treated as untrusted data. The AI can only pick an element from a numbered list, and every answer is checked before use.
 - The extension only runs on the tab you click it on and never sends full page HTML.
 
-More in [`ARCHITECTURE.md`](./ARCHITECTURE.md#security).
+More in [`docs/architecture-plan.md`](./docs/architecture-plan.md).
 
 ## Working on this repo with Claude Code (optional)
 

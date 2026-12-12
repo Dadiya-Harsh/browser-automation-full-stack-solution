@@ -1,0 +1,3 @@
+{"id":"chatcmpl-doc","object":"chat.completion","created":1700000000,"model":"test-model",
+ "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"{\"full_name\": {\"value\": \"Rahul Shah\", \"confidence\": \"high\"}, \"email\": {\"value\": \"rahul.shah@example.com\", \"confidence\": \"high\"}, \"skills\": {\"value\": [\"Python\", \"FastAPI\"], \"confidence\": \"medium\"}, \"years_of_experience\": {\"value\": \"3\", \"confidence\": \"medium\"}, \"is_admin\": {\"value\": true, \"confidence\": \"high\"}}"}}],
+ "usage":{"prompt_tokens":300,"completion_tokens":60,"total_tokens":360}}

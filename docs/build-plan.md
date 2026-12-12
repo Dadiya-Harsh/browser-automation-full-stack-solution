@@ -76,10 +76,10 @@ Order: `db-schema` → `api-core` → `auth`.
 
 ## Phase 3 — Data APIs
 
-- [ ] **llm-client**: `services/llm.py`: OpenAI SDK, Groq first, Gemini fallback, JSON output validated by a Pydantic model, retries, token/latency logging; recorded-response fixtures for tests
-- [ ] **credentials** ∥: Fernet `services/crypto.py`; credentials CRUD (password write-only); masking in logs
-- [ ] **profiles** ∥: profiles CRUD with `data` + `files`
-- [ ] **documents-extraction**: upload (type + size checks), storage on the artifacts volume, text extraction (pypdf, openpyxl/pandas, python-docx), LLM → profile JSON per type, `POST /documents/{id}/extract`, status polling
+- [x] **llm-client**: `services/llm.py`: OpenAI SDK, Groq first, Gemini fallback, JSON output validated by a Pydantic model, retries, token/latency logging; recorded-response fixtures for tests
+- [x] **credentials** ∥: Fernet `services/crypto.py`; credentials CRUD (password write-only); masking in logs
+- [x] **profiles** ∥: profiles CRUD with `data` + `files`
+- [x] **documents-extraction**: upload (type + size checks), storage on the artifacts volume, text extraction (pypdf, openpyxl/pandas, python-docx), LLM → profile JSON per type, `POST /documents/{id}/extract`, status polling
 
 Order: `llm-client` first; `credentials` ∥ `profiles`; then `documents-extraction` (needs `llm-client`).
 
@@ -163,7 +163,7 @@ Order: `ext-tokens-connect` ∥ `ext-shell` → `ext-scan-map` → `ext-fill` �
 ## Phase 10 — Hardening, docs, demo
 
 - [ ] **security-pass**: run the `security-auditor` agent (add it now); fix findings: secrets in logs, token scopes, CORS, upload limits, prompt-injection wrapper, extension permissions, DOM download headers
-- [ ] **docs**: `ARCHITECTURE.md` (DOM pruning, healing lifecycle, React input injection, security, isolation, trade-offs incl. why the runner can't be serverless); `/docs-sync` for README and `CLAUDE.md` (drop "Repo status")
+- [ ] **docs**: `ARCHITECTURE.md` (DOM pruning, healing lifecycle, React input injection, security, isolation, trade-offs incl. why the runner can't be serverless); `/docs-sync` for README and `CLAUDE.md`
 - [ ] **demo-release**: set `SEED_DEMO_USER=false` and `COOKIE_SECURE=true` on any public deploy; record the demo video following the README demo script, including two workflows running at once with different logins (isolation) and the tricky-popup and injection-text toggles; deploy (optional); tag `v1.0.0`; extension zip attached to the release
 
 **Done when:** fresh clone + `.env` + `docker compose up --build` works on another machine; every item in the README's deliverables is true; video recorded.

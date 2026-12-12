@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for AI Agnets when working in this repository.
+Guidance for AI Agents when working in this repository.
 
 ## Project
 
