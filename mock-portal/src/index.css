@@ -1,0 +1,106 @@
+:root {
+  --bg: #fafafa;
+  --panel: #ffffff;
+  --sub: #f4f4f5;
+  --bd: #e4e4e7;
+  --bd2: #d4d4d8;
+  --fg: #18181b;
+  --fg2: #52525b;
+  --acc: #2563eb;
+  --acc-soft: #eff6ff;
+  --ok: #15803d;
+  --ok-soft: #f0fdf4;
+  --ok-bd: #bbf7d0;
+  --err: #b91c1c;
+  --radius: 6px;
+  --radius-lg: 12px;
+  --shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/20px Inter, system-ui, sans-serif;
+}
+
+h1 { font-size: 24px; line-height: 32px; margin: 0 0 16px; }
+h2 { font-size: 16px; }
+a { color: var(--acc); }
+.muted { color: var(--fg2); }
+.error { color: var(--err); font-size: 12px; margin: 4px 0 0; }
+.success { background: var(--ok-soft); border: 1px solid var(--ok-bd); color: var(--ok); padding: 10px 12px; border-radius: var(--radius); }
+
+.topbar { display: flex; align-items: center; gap: 24px; padding: 10px 28px; background: var(--panel); border-bottom: 1px solid var(--bd); }
+.topbar nav { display: flex; gap: 16px; flex: 1; }
+.page { max-width: 960px; margin: 0 auto; padding: 28px 16px; }
+
+.card { background: var(--panel); border: 1px solid var(--bd); border-radius: var(--radius-lg); padding: 16px; box-shadow: var(--shadow); }
+.login-wrap { display: grid; place-items: center; min-height: 100vh; }
+.login-card { width: 340px; }
+
+.field { margin-bottom: 12px; }
+.field label { display: block; font-weight: 500; margin-bottom: 4px; }
+.field input:not([type="checkbox"]) { width: 100%; padding: 8px 10px; border: 1px solid var(--bd2); border-radius: var(--radius); background: var(--panel); color: var(--fg); font: inherit; }
+.field.checkbox { display: flex; align-items: center; gap: 8px; }
+.field.checkbox label { margin: 0; }
+fieldset { border: 0; padding: 0; margin: 0 0 12px; }
+legend { font-size: 16px; font-weight: 600; margin-bottom: 12px; padding: 0; }
+
+.btn { padding: 8px 14px; border: 1px solid var(--bd2); border-radius: var(--radius); background: var(--panel); color: var(--fg); font: inherit; cursor: pointer; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+button:focus-visible, input:focus-visible, a:focus-visible, li:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+.row { display: flex; gap: 8px; align-items: center; }
+.toolbar { align-items: flex-end; justify-content: space-between; }
+.toolbar .field { flex: 1; max-width: 320px; margin-bottom: 0; }
+.pager { justify-content: center; margin-top: 16px; }
+
+.dropdown { position: relative; }
+.dropdown-trigger { width: 100%; text-align: left; padding: 8px 10px; border: 1px solid var(--bd2); border-radius: var(--radius); background: var(--panel); color: var(--fg); font: inherit; cursor: pointer; }
+.dropdown-list { position: absolute; z-index: 5; left: 0; right: 0; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--panel); border: 1px solid var(--bd2); border-radius: var(--radius); box-shadow: var(--shadow); }
+.dropdown-list li { padding: 8px 10px; border-radius: var(--radius); cursor: pointer; }
+.dropdown-list li:hover, .dropdown-list li[aria-selected="true"] { background: var(--acc-soft); }
+
+.steps { display: flex; gap: 16px; list-style: none; padding: 0; margin: 0 0 16px; color: var(--fg2); }
+.steps [aria-current="step"] { color: var(--acc); font-weight: 600; }
+.review { display: grid; grid-template-columns: 180px 1fr; gap: 6px 12px; margin: 0; }
+.review dt { color: var(--fg2); }
+.review dd { margin: 0; }
+
+table { width: 100%; border-collapse: collapse; margin-top: 16px; background: var(--panel); border: 1px solid var(--bd); }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--bd); }
+th { background: var(--sub); font-weight: 600; }
+
+.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-bottom: 24px; }
+.stat { font-size: 28px; line-height: 36px; font-weight: 600; margin: 0; }
+.plain-list { list-style: none; padding: 0; }
+.plain-list li { padding: 8px 0; border-bottom: 1px solid var(--bd); }
+
+.spinner { width: 28px; height: 28px; border: 3px solid var(--bd); border-top-color: var(--acc); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.frame { width: 100%; height: 320px; border: 1px solid var(--bd); border-radius: var(--radius-lg); background: var(--panel); }
+
+.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: grid; place-items: center; z-index: 50; }
+.dialog { background: var(--panel); border-radius: var(--radius-lg); padding: 20px; width: 380px; box-shadow: var(--shadow); }
+
+/* v2 class names: same look as v1 under different hooks, so v1 class selectors break. */
+.action { padding: 8px 14px; border: 1px solid var(--bd2); border-radius: var(--radius); background: var(--panel); color: var(--fg); font: inherit; cursor: pointer; }
+.action-primary { background: var(--acc); border-color: var(--acc); color: #fff; }
+.action:focus-visible, .select-v2-item:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.select-v2 { position: relative; }
+.select-v2-toggle { width: 100%; text-align: left; padding: 8px 10px; border: 1px solid var(--bd2); border-radius: var(--radius); background: var(--panel); color: var(--fg); font: inherit; cursor: pointer; }
+.select-v2-menu { position: absolute; z-index: 5; left: 0; right: 0; margin-top: 4px; padding: 4px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--bd2); border-radius: var(--radius); box-shadow: var(--shadow); }
+.select-v2-item { text-align: left; padding: 8px 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+.select-v2-item:hover, .select-v2-item[aria-checked="true"] { background: var(--acc-soft); }
+
+/* Present in the DOM and in text extraction, invisible to sighted users. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+.admin-group { margin-bottom: 16px; }
+.admin-group label { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.overlay-blocking { z-index: 100; pointer-events: all; }

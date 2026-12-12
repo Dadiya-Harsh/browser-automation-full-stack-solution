@@ -151,6 +151,11 @@ def _settings(**overrides: Any) -> Settings:
         "db_user": "u",
         "db_password": SecretStr("p"),
         "db_name": "d",
+        # Blank the AI settings so the container's real keys never leak into these tests.
+        "groq_api_key": SecretStr(""),
+        "groq_model": "",
+        "gemini_api_key": SecretStr(""),
+        "gemini_model": "",
     }
     return Settings(_env_file=None, **{**base, **overrides})
 

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Referral form</title>
+    <style>
+      body { font-family: Inter, system-ui, sans-serif; font-size: 14px; color: #18181b; margin: 16px; }
+      label { display: block; font-weight: 500; margin-bottom: 4px; }
+      input { display: block; width: 100%; max-width: 320px; padding: 8px; margin-bottom: 12px; border: 1px solid #d4d4d8; border-radius: 6px; box-sizing: border-box; }
+      button { padding: 8px 14px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; }
+      #referral-result { color: #15803d; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <h2>Refer a friend</h2>
+    <form id="referral-form">
+      <label for="referrer-name">Referrer name</label>
+      <input id="referrer-name" name="referrer_name" />
+      <label for="referral-email">Friend's email</label>
+      <input id="referral-email" name="referral_email" type="email" />
+      <button type="submit" id="send-referral">Send referral</button>
+    </form>
+    <p id="referral-result" role="status"></p>
+    <script>
+      document.getElementById("referral-form").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var email = document.getElementById("referral-email").value;
+        document.getElementById("referral-result").textContent = "Referral sent to " + email;
+      });
+    </script>
+  </body>
+</html>
