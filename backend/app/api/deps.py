@@ -1,5 +1,6 @@
-from collections.abc import AsyncIterator
-from typing import Annotated, cast
+from collections.abc import AsyncIterator, Callable, Coroutine
+from dataclasses import dataclass
+from typing import Annotated, Any, cast
 
 from fastapi import Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -7,8 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.config import Settings, get_settings
 from app.core.errors import AppError, ErrorCode
 from app.core.rate_limit import SlidingWindowLimiter
-from app.models import User
+from app.models import ApiToken, User
 from app.services import auth as auth_service
+from app.services import tokens as tokens_service
 
 
 def get_engine(request: Request) -> AsyncEngine:
@@ -44,3 +46,44 @@ async def get_current_user(
     if user is None:
         raise AppError(ErrorCode.UNAUTHORIZED, "Not signed in", status.HTTP_401_UNAUTHORIZED)
     return user
+
+
+BEARER_SCHEME = "bearer"
+
+
+@dataclass(frozen=True)
+class ExtensionAuth:
+    token: ApiToken
+    user: User
+
+
+def _bearer_token(request: Request) -> str:
+    scheme, _, value = request.headers.get("Authorization", "").partition(" ")
+    value = value.strip()
+    if scheme.lower() != BEARER_SCHEME or not value:
+        raise AppError(
+            ErrorCode.UNAUTHORIZED,
+            tokens_service.INVALID_TOKEN_MESSAGE,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+    return value
+
+
+async def get_extension_token(
+    request: Request, session: Annotated[AsyncSession, Depends(get_db)]
+) -> ExtensionAuth:
+    """Bearer auth for `/extension/*` working routes. The session cookie is not accepted here."""
+    token, user = await tokens_service.authenticate_token(session, _bearer_token(request))
+    return ExtensionAuth(token=token, user=user)
+
+
+def require_scope(scope: str) -> Callable[..., Coroutine[Any, Any, ExtensionAuth]]:
+    """Dependency factory: a valid token that also holds `scope`, else 403."""
+
+    async def dependency(
+        auth: Annotated[ExtensionAuth, Depends(get_extension_token)],
+    ) -> ExtensionAuth:
+        tokens_service.require_scope(auth.token, scope)
+        return auth
+
+    return dependency

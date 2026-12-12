@@ -116,6 +116,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `BREAKER_FAILURES_IN_A_ROW` | no | `3` | Runs in a row in which the same step fails before the workflow is disabled and flagged (reset with `POST /workflows/{id}/reset-breaker`) |
 | `MAX_STEPS_PER_RUN` | no | `200` | A run that starts more steps than this fails with `max_steps_exceeded` |
 | `MAX_RUN_MINUTES` | no | `10` | A run past this time fails with `max_run_time_exceeded`; a step still running is cut off at the limit |
+| `EXTENSION_DIST_DIR` | no | `/opt/extension-dist` | Folder with the extension's production build, zipped for `GET /extension/package`. The backend image builds it there, so leave it unset in Compose. Without a build the endpoint returns 404 |
 | `HEAL_MIN_CONFIDENCE` | no | `0.6` | An AI answer below this confidence (0 to 1) is rejected and logged, whatever element it picked |
 | `PRUNER_TOKEN_BUDGET` | no | `2500` | Token budget (characters / 4) for the numbered element list sent to the AI when healing. Lowest-ranked lines are dropped first |
 | `PRUNER_MAX_TEXT_CHARS` | no | `60` | Visible text and label length per element before it is cut |
@@ -161,13 +162,17 @@ Chrome doesn't let websites install extensions, so it's loaded manually:
 
 ## Run the self-healing demo
 
+The worker drives its own browser, so the portal's `/admin` switches (they live in your browser's `localStorage`) do not reach it. The worker only sees a portal setting when it is in the URL of the workflow's first step. To demo, duplicate **Add candidate - mock portal** (row menu → **Duplicate**), open the copy, and edit step 1 (`goto`) to set the URL, for example `http://mock-portal/login?modal=0&version=v2`. Add `&tricky_popup=1`, `&injection_text=1` or `&remove_submit=1` for the later steps. To go back to v1 set `version=v1` explicitly, because saved sessions keep the last setting. In your own browser use `http://localhost:8090` instead of `mock-portal`, which only exists inside Docker.
+
+A v2 run needs about 12 heals but `MAX_AI_ATTEMPTS_PER_RUN` defaults to 5, so the first v2 runs pause on `heal_budget_exhausted`. Either set `MAX_AI_ATTEMPTS_PER_RUN=15` in `.env` for the demo, or run the workflow again: every heal is saved, so each run needs fewer AI calls until it passes.
+
 1. Dashboard → **Workflows** → **Add candidate - mock portal** → **Run now**. All steps pass with no AI calls.
-2. Switch the mock portal to its new layout: open `http://localhost:8090/admin` and select **v2** (renamed ids, new button text, a surprise modal).
+2. Switch the copy to the portal's new layout: set step 1's URL to `http://mock-portal/login?modal=0&version=v2` (renamed ids, new button text, a surprise modal).
 3. Run the workflow again. Broken steps show as **healed** in the run timeline, with old vs new selector, the AI's reason and screenshots.
 4. Run it a third time. It passes with **no AI calls**, because the fixed selectors were saved.
-5. In the admin panel, enable **tricky popup**. Run again. The popup blocks a step, the simple close fails, the AI finds the right button, and the heal is saved. Run once more: the popup closes with no AI call.
-6. Enable **injection text**. Run again. The hidden "ignore your instructions" text on the page doesn't change what the AI picks, and no credential goes into the wrong field.
-7. Enable **remove submit button**. Run again. The run pauses, open the live view, click **Take over**, finish the step by hand, then **Resume**.
+5. Add `&tricky_popup=1` to step 1's URL. Run again. The popup blocks a step, the simple close fails, the AI finds the right button, and the heal is saved. Run once more: the popup closes with no AI call.
+6. Replace it with `&injection_text=1`. Run again. The hidden "ignore your instructions" text on the page doesn't change what the AI picks, and no credential goes into the wrong field.
+7. Replace it with `&remove_submit=1`. Run again. The run pauses, open the live view, click **Take over**, finish the step by hand, then **Resume**.
    The seeded workflow is `headed` (the backend sets the demo workflow to headed on every start, so a headless setting on it does not survive a restart; other workflows are never touched), so the paused browser still holds the form the run filled in. A run started with `"headed": true` is headed for that run even when its workflow is headless. A **headless** workflow that pauses is relaunched headed on the worker's virtual display with the same URL and login session; text typed into a form but not yet saved is lost in that case. The live view is view-only until you click **Take over**, and a pause nobody answers fails the run with `takeover_timeout` after `TAKEOVER_TIMEOUT_MINUTES`.
    Live takeover limits (local demo scope):
    - **One headed run at a time per worker.** The worker has a single virtual screen, so a headed run (or a headless run that pauses and relaunches headed) holds it until it finishes. Another run that needs it waits its turn, still honoring cancel, shutdown and `MAX_RUN_MINUTES`; headless runs do not use the display, but a run waiting for it occupies one of the worker's concurrency slots (`WORKER_CONCURRENCY`), so other runs can be delayed while it waits. A paused run holds the screen until it is resumed, cancelled or times out. If Xvfb, x11vnc or websockify dies, the worker logs an error and runs that need the screen fail with `display_unavailable`.

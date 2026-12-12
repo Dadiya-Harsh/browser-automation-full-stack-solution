@@ -22,9 +22,10 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: {
       input: {
-        // The manifest points at these two entry points by name, so keep their paths stable.
+        // The manifest points at these entry points by name, so keep their paths stable.
         background: "src/background/index.ts",
         options: "src/options/options.html",
+        sidepanel: "src/sidepanel/sidepanel.html",
       },
       output: {
         entryFileNames: "[name].js",

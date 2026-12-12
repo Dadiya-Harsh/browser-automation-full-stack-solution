@@ -137,7 +137,7 @@ Order: `pruner` ∥ `guards-breaker` → `healer` → `heals-api`.
 **Phase 5 status: done and verified end to end** (`e2e-verifier`, real Groq `openai/gpt-oss-120b`, main `895e8f4`): the unmodified seed passes on v1 with 0 AI calls, heals 12 steps on v2 and passes, the v2 rerun makes 0 AI calls; the tricky popup is closed once then by saved handler; injection text never reached the prompt and no secret appeared in rows, artifacts, traces or logs; rollback worked on real heals; the breaker tripped and reset. Follow-ups carried forward, none blocking:
 - Not exercised live: the Gemini fallback, a schema-invalid or wrong-element AI answer, a `heal_budget_exhausted` run with a real model, and the exact prompt text (it is not logged).
 - Each healed step waits the old selector's timeout (about 8 s) before the AI call, so a 12-heal run takes about 2.5 minutes; a rolled-back or fallback-saved selector hides a stale primary behind that delay each run.
-- `GET /run-steps/{id}` returns `error_detail: null` for a failed step although `error` is set; `POST /run` on a tripped workflow says "not active" without mentioning the breaker.
+- `GET /run-steps/{id}` returns `error_detail: null` for a failed step although `error` is set; `POST /run` on a tripped workflow says "not active" without mentioning the breaker. **Fixed** in `adb3997`: `error_detail` falls back to `error`, and the run 409 names the breaker.
 - Credential and password steps heal only when an old selector still gives a form anchor; `assert_text` drift is reported, not healed.
 - Pruner and healer hardening deferred to `security-pass`: role tokens, widget text inside container text, cross-origin frames.
 
@@ -163,7 +163,7 @@ Follow-ups carried to `security-pass` (Phase 10), none blocking the demo:
 - [x] **dashboard-shell**: router, layout + sidebar, typed API client, TanStack Query, auth pages, toasts, status badge styles (can start right after Phase 1)
 - [x] **dashboard-data** ∥: profiles & documents (upload, review extracted fields, save), credentials (after Phase 3)
 - [x] **dashboard-workflows** ∥: workflows list + step editor (after `workflows-api`)
-- [ ] **dashboard-runs**: overview, runs list, run detail timeline, step tabs (screenshot, heal diff, pruned DOM), live view + takeover buttons, heal history (after Phases 4–6)
+- [x] **dashboard-runs**: overview, runs list, run detail timeline, step tabs (screenshot, heal diff, pruned DOM), live view + takeover buttons, heal history (after Phases 4–6)
 - [ ] **dashboard-settings-extension**: settings page; extension page (download, connection status, tokens, mapping logs; after Phase 8 backend parts)
 
 **Done when:** every screen from the design prompt exists with loading, empty and error states; the full demo can be run from the dashboard alone.
@@ -174,8 +174,8 @@ Follow-ups carried to `security-pass` (Phase 10), none blocking the demo:
 
 ## Phase 8 — Chrome extension
 
-- [ ] **ext-tokens-connect**: backend: tokens CRUD (paste-token flow), Bearer auth with scopes, `/extension/me`, `/extension/status`, `/extension/package`. The one-time-code "Connect" flow is a stretch goal
-- [ ] **ext-shell**: MV3 manifest (activeTab, scripting, storage, sidePanel, optional host permissions), options page (backend URL + Connect + paste token), background service worker, typed messages, side panel skeleton with all states
+- [x] **ext-tokens-connect**: backend: tokens CRUD (paste-token flow), Bearer auth with scopes, `/extension/me`, `/extension/status`, `/extension/package`. The one-time-code "Connect" flow is a stretch goal
+- [x] **ext-shell**: MV3 manifest (activeTab, scripting, storage, sidePanel, optional host permissions), options page (backend URL + Connect + paste token), background service worker, typed messages, side panel skeleton with all states
 - [ ] **ext-scan-map**: content-script scanner; backend `/extension/profiles`, `/extension/documents` and `/extension/map` with a profile **or** a document as the source (rules first, AI for the rest, cache by form hash); side panel source picker with Profiles and Documents tabs; review table
 - [ ] **ext-fill**: native-setter fill for React/Angular/Vue inputs, selects, custom dropdowns, dates, checkboxes, file inputs; per-field results; in-page outlines; Rescan for multi-step
 - [ ] **ext-logs**: `/extension/mappings` save + dashboard mapping log endpoints

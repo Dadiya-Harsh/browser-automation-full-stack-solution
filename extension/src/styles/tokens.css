@@ -1,0 +1,119 @@
+/* Tokens from docs/design/tokens.md (extension). Light is the default; add class t-dark to the root to swap. */
+:root {
+  --bg: #fff;
+  --bg2: #fafafa;
+  --bg3: #f4f4f5;
+  --bd: #e5e5e5;
+  --bd2: #d4d4d4;
+  --fg: #171717;
+  --mut: #6b6b6b;
+  --ac: #5b5bd6;
+  --acfg: #4646c0;
+  --acbg: #efeffd;
+  --ok: #15803d;
+  --okbg: #ecfaf1;
+  --err: #c0262d;
+  --errbg: #fdf0f0;
+  --warn: #a85a06;
+  --warnbg: #fff7e8;
+  --warnbd: #f2c46b;
+  --radius: 6px;
+  --font: Inter, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.t-dark {
+  --bg: #0a0a0a;
+  --bg2: #111;
+  --bg3: #1b1b1b;
+  --bd: #262626;
+  --bd2: #353535;
+  --fg: #ededed;
+  --mut: #a1a1a1;
+  --acfg: #aaa9f7;
+  --acbg: rgba(91, 91, 214, 0.18);
+  --ok: #4ade80;
+  --okbg: rgba(74, 222, 128, 0.1);
+  --err: #f87171;
+  --errbg: rgba(248, 113, 113, 0.1);
+  --warn: #fbbf24;
+  --warnbg: rgba(251, 191, 36, 0.07);
+  --warnbd: rgba(251, 191, 36, 0.4);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 13px/1.5 var(--font);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+
+.btn {
+  padding: 6px 12px;
+  border: 1px solid var(--bd2);
+  border-radius: var(--radius);
+  background: var(--bg);
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.btn-primary {
+  background: var(--ac);
+  border-color: var(--ac);
+  color: #fff;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.field {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--bd2);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mut);
+}
+
+.dot-ok {
+  background: var(--ok);
+}
+
+.dot-err {
+  background: var(--err);
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 11px;
+}

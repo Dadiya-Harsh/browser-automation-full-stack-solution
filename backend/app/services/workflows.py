@@ -314,10 +314,12 @@ async def queue_run(
     session: AsyncSession, workflow_id: uuid.UUID, body: WorkflowRunRequest
 ) -> WorkflowRunResponse:
     workflow = await get_workflow(session, workflow_id)
-    if not workflow.is_active:
-        raise _conflict("Workflow is not active")
+    # Check the breaker first: tripping it also deactivates the workflow, and "not active"
+    # would hide the real reason.
     if workflow.breaker_tripped:
         raise _conflict("Workflow circuit breaker is tripped; reset it first")
+    if not workflow.is_active:
+        raise _conflict("Workflow is not active")
     profile_id = body.profile_id or workflow.profile_id
     if body.profile_id is not None:
         await _require_exists(session, Profile, body.profile_id, "profile_id")

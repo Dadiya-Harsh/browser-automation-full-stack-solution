@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     # Uploaded documents live here; in Compose this is the shared `artifacts` volume.
     artifacts_dir: Path = Path("/data/artifacts")
 
+    # Production build of the extension, zipped for GET /extension/package. The backend image
+    # builds it into this path (outside /app, which Compose mounts over in development).
+    extension_dist_dir: Path = Path("/opt/extension-dist")
+
     # Worker tuning. Defaults suit one worker; Compose does not pass these through yet.
     worker_concurrency: int = Field(default=2, ge=1, le=16)
     worker_poll_interval_seconds: float = Field(default=2.0, gt=0)

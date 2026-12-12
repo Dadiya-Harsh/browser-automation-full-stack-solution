@@ -158,3 +158,9 @@ export function useResetBreaker() {
     },
   });
 }
+
+const FILTER_OPTIONS_PAGE_SIZE = 100;
+
+export function useWorkflowFilterOptions() {
+  return useWorkflows({ page: 1, page_size: FILTER_OPTIONS_PAGE_SIZE });
+}

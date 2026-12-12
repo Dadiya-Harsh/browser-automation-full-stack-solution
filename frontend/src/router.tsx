@@ -3,8 +3,11 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "./features/auth/RequireAuth";
 import { CredentialsPage } from "./pages/Credentials/CredentialsPage";
 import { DataPage } from "./pages/Data/DataPage";
+import { HealsPage } from "./pages/Heals/HealsPage";
 import { LoginPage } from "./pages/Login/LoginPage";
 import { OverviewPage } from "./pages/Overview/OverviewPage";
+import { RunDetailPage } from "./pages/Runs/RunDetailPage";
+import { RunsPage } from "./pages/Runs/RunsPage";
 import { ComingSoonPage } from "./pages/Placeholder/ComingSoonPage";
 import { WorkflowEditorPage } from "./pages/Workflows/WorkflowEditorPage";
 import { WorkflowsPage } from "./pages/Workflows/WorkflowsPage";
@@ -29,24 +32,8 @@ export function AppRouter() {
         </Route>
 
         <Route element={<RequireAuth title="Runs" />}>
-          <Route
-            path="/runs"
-            element={
-              <ComingSoonPage
-                title="Runs"
-                description="Runs list and run detail arrive in dashboard-runs after Phase 6."
-              />
-            }
-          />
-          <Route
-            path="/runs/:id"
-            element={
-              <ComingSoonPage
-                title="Run detail"
-                description="Run detail and live takeover arrive in dashboard-runs after Phase 6."
-              />
-            }
-          />
+          <Route path="/runs" element={<RunsPage />} />
+          <Route path="/runs/:id" element={<RunDetailPage />} />
         </Route>
 
         <Route element={<RequireAuth title="Profiles & Documents" />}>
@@ -58,15 +45,7 @@ export function AppRouter() {
         </Route>
 
         <Route element={<RequireAuth title="Heal History" />}>
-          <Route
-            path="/heals"
-            element={
-              <ComingSoonPage
-                title="Heal History"
-                description="Heal history and diff drawer arrive in dashboard-runs."
-              />
-            }
-          />
+          <Route path="/heals" element={<HealsPage />} />
         </Route>
 
         <Route element={<RequireAuth title="Extension" />}>

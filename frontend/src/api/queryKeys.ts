@@ -28,6 +28,13 @@ export const queryKeys = {
     list: (params: Record<string, unknown>) => ["runs", "list", params] as const,
     detail: (id: string) => ["runs", "detail", id] as const,
     pausedCount: ["runs", "pausedCount"] as const,
+    live: (id: string) => ["runs", "live", id] as const,
+    downloads: (id: string) => ["runs", "downloads", id] as const,
+  },
+  runSteps: {
+    all: ["run-steps"] as const,
+    detail: (id: string) => ["run-steps", "detail", id] as const,
+    prunedDom: (id: string) => ["run-steps", "pruned-dom", id] as const,
   },
   heals: {
     all: ["heals"] as const,

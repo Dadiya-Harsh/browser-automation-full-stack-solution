@@ -254,7 +254,8 @@ async def get_step_detail(session: AsyncSession, step_id: uuid.UUID) -> RunStepD
     event = await session.get(HealEvent, step.heal_id) if step.heal_id else None
     return RunStepDetail(
         **_step_read(step).model_dump(),
-        error_detail=step.error_detail,
+        # Deliberate failures and guard stops store no longer text, so fall back to the reason.
+        error_detail=step.error_detail or step.error,
         page_url=step.page_url,
         heal=await heal_service.heal_read(session, event) if event else None,
     )

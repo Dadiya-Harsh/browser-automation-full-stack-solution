@@ -74,6 +74,10 @@ services:
       args:
         PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:?set PLAYWRIGHT_VERSION in .env}
         UV_VERSION: ${UV_VERSION:?set UV_VERSION in .env}
+        NODE_VERSION: ${NODE_VERSION:?set NODE_VERSION in .env}
+      # The extension folder sits outside the backend context; the Dockerfile builds it.
+      additional_contexts:
+        extension: ./extension
     image: autofill-agent-backend:dev
     restart: unless-stopped
     # Only backend migrates (worker waits for it), so two containers never race on the schema.

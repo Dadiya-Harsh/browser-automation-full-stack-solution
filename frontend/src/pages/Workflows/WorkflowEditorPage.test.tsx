@@ -271,6 +271,9 @@ describe("WorkflowEditorPage", () => {
     expect(screen.getByText("Learned modal handlers")).toBeInTheDocument();
     expect(screen.getByText("div[role=dialog].promo")).toBeInTheDocument();
     expect(screen.getByText(/Healed/)).toBeInTheDocument();
+    // A goto step shows its URL under a "URL" label, not "Selector".
+    expect(screen.getByText("URL")).toBeInTheDocument();
+    expect(screen.getByText("{{workflow.start_url}}/candidates/new")).toBeInTheDocument();
 
     // Reset breaker
     await user.click(screen.getByRole("button", { name: "Reset breaker" }));

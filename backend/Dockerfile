@@ -2,8 +2,20 @@
 # Backend and worker share this image; only the command differs.
 ARG PLAYWRIGHT_VERSION
 ARG UV_VERSION
+ARG NODE_VERSION
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
+
+# Builds the extension so GET /extension/package can zip it. The `extension` build context is
+# the repo's extension/ folder (additional_contexts in docker-compose.yml); node_modules is never
+# copied from the host.
+FROM node:${NODE_VERSION}-alpine AS extension-build
+WORKDIR /extension
+COPY --from=extension package.json package-lock.json ./
+RUN npm ci
+COPY --from=extension manifest.json tsconfig.json vite.config.ts ./
+COPY --from=extension src ./src
+RUN npm run build
 
 FROM mcr.microsoft.com/playwright/python:v${PLAYWRIGHT_VERSION}-noble
 COPY --from=uv /uv /usr/local/bin/uv
@@ -34,6 +46,9 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project
 
 COPY . .
+
+# Outside /app so mounting the source over /app in development keeps the build.
+COPY --from=extension-build /extension/dist /opt/extension-dist
 
 # Compose overrides the command and passes --port from BACKEND_PORT.
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0"]

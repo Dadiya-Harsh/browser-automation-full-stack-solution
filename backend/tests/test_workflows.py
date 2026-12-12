@@ -641,6 +641,22 @@ async def test_run_conflicts_when_inactive_or_breaker_tripped(
     assert list(runs) == []
 
 
+async def test_run_conflict_names_the_breaker_when_it_also_deactivated_the_workflow(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    created = await _create(client, name="Tripped and off")
+    workflow = await session.get(Workflow, uuid.UUID(created["id"]))
+    assert workflow is not None
+    workflow.breaker_tripped = True
+    workflow.is_active = False
+    await session.flush()
+
+    response = await client.post(f"{WORKFLOWS}/{created['id']}/run")
+
+    assert response.status_code == 409
+    assert "circuit breaker" in response.json()["error"]["message"]
+
+
 async def test_run_unknown_returns_not_found(client: httpx.AsyncClient) -> None:
     response = await client.post(f"{WORKFLOWS}/{uuid.uuid4()}/run")
 

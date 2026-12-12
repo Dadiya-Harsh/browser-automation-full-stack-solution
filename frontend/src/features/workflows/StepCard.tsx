@@ -35,10 +35,10 @@ export function StepCard({
   const orderLabel = formatStepOrder(index + 1);
   const actionLabel = STEP_ACTION_LABEL[step.action];
   const healedDate = formatShortDate(step.last_healed_at);
+  // A goto step has a URL, not a selector, unless one is set to wait for.
+  const showsUrl = step.action === "goto" && !step.selector;
   const selectorDisplay =
-    step.selector ||
-    (step.action === "goto" ? readStringOption(step.options, "url") : "") ||
-    "—";
+    step.selector || (showsUrl ? readStringOption(step.options, "url") : "") || "—";
 
   return (
     <div
@@ -73,7 +73,7 @@ export function StepCard({
 
           <div className="mt-2 space-y-1 pl-6 text-xs">
             <div className="flex items-baseline gap-2">
-              <span className="w-14 shrink-0 text-fg-subtle">Selector</span>
+              <span className="w-14 shrink-0 text-fg-subtle">{showsUrl ? "URL" : "Selector"}</span>
               <code className="truncate font-mono text-fg-muted">{selectorDisplay}</code>
             </div>
             {step.value_template ? (

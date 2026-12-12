@@ -352,6 +352,41 @@ export type RunDetail = RunRead & {
   steps: RunStepRead[];
 };
 
+export type RunStepDetail = RunStepRead & {
+  error_detail: string | null;
+  page_url: string | null;
+  heal: HealRead | null;
+};
+
+export type PrunedDom = {
+  token_estimate: number;
+  element_count: number;
+  lines: string[];
+};
+
+export type HealDetail = HealRead & {
+  pruned_dom: PrunedDom | null;
+};
+
+export type RunResumeRequest = {
+  mark_step_done: boolean;
+  new_selector: string | null;
+};
+
+export type LiveTicket = {
+  ws_url: string;
+  view_only: boolean;
+  expires_at: string;
+};
+
+export type RunDownload = {
+  id: string;
+  filename: string;
+  size_bytes: number;
+  step_order: number | null;
+  created_at: string;
+};
+
 export type HealRead = {
   id: string;
   workflow_id: string;

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AutoFill Agent</title>
+    <link rel="stylesheet" href="../styles/tokens.css" />
+    <link rel="stylesheet" href="./sidepanel.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <h1 class="brand">AutoFill</h1>
+      <span class="pill mono" id="host-pill" role="status" aria-live="polite">
+        <span id="host-dot" class="dot" aria-hidden="true"></span>
+        <span id="host-label">not set</span>
+      </span>
+      <button type="button" class="btn" id="settings-button" aria-label="Open settings">Settings</button>
+    </header>
+    <main class="state" id="state" aria-live="polite"></main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

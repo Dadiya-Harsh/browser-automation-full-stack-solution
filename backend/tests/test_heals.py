@@ -460,6 +460,19 @@ async def test_list_rejects_from_later_than_to(client: httpx.AsyncClient) -> Non
     assert response.json()["error"]["code"] == "validation_error"
 
 
+async def test_run_step_detail_falls_back_to_the_short_error(
+    client: httpx.AsyncClient,  # noqa: F811
+    session: AsyncSession,
+) -> None:
+    workflow = await _workflow(session)
+    run = await _run(session, workflow)
+    step = await _step(session, run, 1, StepStatus.FAILED, error="heal_budget_exhausted")
+
+    body = (await client.get(f"{RUN_STEPS}/{step.id}")).json()
+
+    assert body["error_detail"] == "heal_budget_exhausted"
+
+
 async def test_run_step_detail_has_error_detail_and_heal(
     client: httpx.AsyncClient,  # noqa: F811
     session: AsyncSession,

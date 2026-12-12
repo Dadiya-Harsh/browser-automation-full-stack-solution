@@ -3,11 +3,16 @@
   "name": "AutoFill Agent",
   "version": "0.1.0",
   "description": "Fills web forms from your saved AutoFill Agent profiles after you review the values.",
+  "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
   "options_page": "src/options/options.html",
+  "side_panel": {
+    "default_path": "src/sidepanel/sidepanel.html"
+  },
   "action": {
     "default_title": "AutoFill Agent"
   }
