@@ -7,7 +7,7 @@ Guidance for AI Agents when working in this repository.
 AI-assisted browser automation with self-healing selectors, a React dashboard, and a Chrome MV3 extension that fills web forms from saved profiles. Everything except the extension runs in Docker Compose.
 
 ## Source of truth
-- `docs/requirements.md`: what the assignment asks for. Check new work against it.
+- `docs/requirements.md`: what the project requires. Check new work against it.
 - `docs/API.md`: every endpoint must match it. Ask before changing it.
 - `docs/build-plan.md`: phases and features. Tick features off when merged.
 - `docs/architecture-plan.md`: design decisions (`docs/API.md` and `build-plan.md` win if they disagree).

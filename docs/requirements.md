@@ -1,6 +1,6 @@
 # Requirements
 
-Our own summary of the assessment brief (MokshTech, Full Stack AI Developer, Assignment 04: AI-assisted browser automation and context-aware form extension). The original brief is confidential and is not stored in this repo.
+What the project must do: AI-assisted browser automation with self-healing selectors, and a context-aware form-filling extension.
 
 Each requirement has an ID so features, tests and reviews can point to it. "Covered by" names the build-plan phase or feature that delivers it.
 

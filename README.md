@@ -2,8 +2,6 @@
 
 AI-assisted browser automation with self-healing selectors, plus a Chrome extension that fills web forms from your saved profiles.
 
-Built for the MokshTech Full Stack AI Developer assessment (Assignment 04).
-
 ## What it does
 
 - **Runs browser workflows on its own.** Log in, click through pages, fill multi-step forms, upload and download files, extract paginated tables. Each workflow runs in its own isolated Chromium inside Docker.
