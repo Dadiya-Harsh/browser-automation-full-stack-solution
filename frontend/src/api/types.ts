@@ -427,3 +427,100 @@ export type ConnectApproveResponse = {
   expires_at: string;
   redirect_url: string;
 };
+
+export type TokenSource = "connect" | "manual";
+
+export type TokenRead = {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  created_via: TokenSource;
+  last_used_at: string | null;
+  created_at: string;
+};
+
+export type TokenListResponse = {
+  items: TokenRead[];
+};
+
+export type TokenCreateRequest = {
+  name: string;
+};
+
+export type TokenCreated = {
+  id: string;
+  name: string;
+  token: string;
+  prefix: string;
+  scopes: string[];
+  created_at: string;
+};
+
+export type MappingSourceType = "profile" | "document";
+
+export type MappingLogSummary = {
+  id: string;
+  page_url: string;
+  page_title: string | null;
+  source: { type: MappingSourceType; id: string; name: string };
+  token_name: string | null;
+  summary: { total: number; filled: number; failed: number; skipped: number; edited: number };
+  confirmed: boolean;
+  created_at: string;
+};
+
+export type MappingResultStatus = "filled" | "failed" | "skipped";
+
+export type MappingFieldDetail = {
+  field_id: string;
+  label: string | null;
+  name: string | null;
+  type: string;
+  proposed_value: unknown;
+  display_value: string | null;
+  source_key: string | null;
+  confidence: string;
+  method: "rule" | "ai" | "cache";
+  note: string | null;
+  final_value: unknown;
+  edited: boolean;
+  result: MappingResultStatus | null;
+  error: string | null;
+};
+
+export type MappingLogDetail = MappingLogSummary & {
+  fields: MappingFieldDetail[];
+};
+
+export type SettingsLimits = {
+  max_ai_attempts_per_step: number;
+  max_ai_attempts_per_run: number;
+  breaker_failures_in_a_row: number;
+  max_steps_per_run: number;
+  max_run_minutes: number;
+  takeover_timeout_minutes: number;
+  heal_min_confidence: number;
+  pruned_dom_token_budget: number;
+};
+
+export type SettingsLimitKey = keyof SettingsLimits;
+
+export type AiProviderStatus = {
+  name: string;
+  role: "primary" | "fallback";
+  configured: boolean;
+  model: string | null;
+  last_error: string | null;
+};
+
+export type SettingsRead = {
+  limits: SettingsLimits;
+  ai_providers: AiProviderStatus[];
+  browser: { driver: string };
+};
+
+/** A null value clears the saved override so the environment default applies again. */
+export type SettingsPatch = {
+  limits: Partial<Record<SettingsLimitKey, number | null>>;
+};

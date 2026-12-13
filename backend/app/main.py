@@ -17,6 +17,7 @@ from app.api import (
     mappings,
     profiles,
     runs,
+    settings,
     tokens,
     workflows,
 )
@@ -86,6 +87,7 @@ def create_app() -> FastAPI:
     app.include_router(tokens.router, prefix=API_PREFIX)
     app.include_router(extension.router, prefix=API_PREFIX)
     app.include_router(mappings.router, prefix=API_PREFIX)
+    app.include_router(settings.router, prefix=API_PREFIX)
     app.include_router(internal.router, prefix=API_PREFIX)
     return app
 

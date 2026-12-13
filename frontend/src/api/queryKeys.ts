@@ -47,4 +47,10 @@ export const queryKeys = {
   extension: {
     status: ["extension", "status"] as const,
   },
+  mappings: {
+    all: ["mappings"] as const,
+    list: (params: Record<string, unknown>) => ["mappings", "list", params] as const,
+    detail: (id: string) => ["mappings", "detail", id] as const,
+  },
+  settings: ["settings"] as const,
 };

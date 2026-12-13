@@ -5,12 +5,13 @@ import { ConnectDonePage } from "./pages/Connect/ConnectDonePage";
 import { ConnectExtensionPage } from "./pages/Connect/ConnectExtensionPage";
 import { CredentialsPage } from "./pages/Credentials/CredentialsPage";
 import { DataPage } from "./pages/Data/DataPage";
+import { ExtensionPage } from "./pages/Extension/ExtensionPage";
 import { HealsPage } from "./pages/Heals/HealsPage";
 import { LoginPage } from "./pages/Login/LoginPage";
 import { OverviewPage } from "./pages/Overview/OverviewPage";
 import { RunDetailPage } from "./pages/Runs/RunDetailPage";
 import { RunsPage } from "./pages/Runs/RunsPage";
-import { ComingSoonPage } from "./pages/Placeholder/ComingSoonPage";
+import { SettingsPage } from "./pages/Settings/SettingsPage";
 import { WorkflowEditorPage } from "./pages/Workflows/WorkflowEditorPage";
 import { WorkflowsPage } from "./pages/Workflows/WorkflowsPage";
 
@@ -51,15 +52,7 @@ export function AppRouter() {
         </Route>
 
         <Route element={<RequireAuth title="Extension" />}>
-          <Route
-            path="/extension"
-            element={
-              <ComingSoonPage
-                title="Extension"
-                description="Extension setup, tokens, and mapping logs arrive in dashboard-settings-extension after Phase 8."
-              />
-            }
-          />
+          <Route path="/extension" element={<ExtensionPage />} />
         </Route>
 
         <Route element={<RequireAuth title="Connect extension" bare />}>
@@ -68,15 +61,7 @@ export function AppRouter() {
         </Route>
 
         <Route element={<RequireAuth title="Settings" />}>
-          <Route
-            path="/settings"
-            element={
-              <ComingSoonPage
-                title="Settings"
-                description="Settings arrive in dashboard-settings-extension."
-              />
-            }
-          />
+          <Route path="/settings" element={<SettingsPage />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

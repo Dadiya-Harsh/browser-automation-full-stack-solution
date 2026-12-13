@@ -35,6 +35,7 @@ from app.models import (
     WorkflowStep,
 )
 from app.models.enums import RunStatus, StepAction, StepStatus
+from app.services import settings as settings_service
 from app.services import storage
 
 logger = logging.getLogger(__name__)
@@ -613,6 +614,13 @@ async def _open_browser(
     return _Browser(contexts, context, page, headed, lease)
 
 
+async def _settings_with_overrides(factory: SessionFactory, base: Settings) -> Settings:
+    """A per-run copy of the settings with the limits saved from the dashboard applied."""
+    async with factory() as session:
+        overrides = await settings_service.load_overrides(session)
+    return base.model_copy(update=overrides) if overrides else base
+
+
 async def execute_run(
     factory: SessionFactory,
     contexts: ContextFactory,
@@ -641,7 +649,7 @@ async def execute_run(
         outcome = RunOutcome(RunStatus.FAILED, violation.reason)
         await _finalize(factory, run, outcome, None)
         return outcome
-    settings = settings or get_settings()
+    settings = await _settings_with_overrides(factory, settings or get_settings())
 
     state_file = (
         browser.session_path(artifacts_dir, plan.credential.id) if plan.credential else None

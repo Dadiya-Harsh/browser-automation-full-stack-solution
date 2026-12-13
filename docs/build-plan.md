@@ -164,11 +164,11 @@ Follow-ups carried to `security-pass` (Phase 10), none blocking the demo:
 - [x] **dashboard-data** ∥: profiles & documents (upload, review extracted fields, save), credentials (after Phase 3)
 - [x] **dashboard-workflows** ∥: workflows list + step editor (after `workflows-api`)
 - [x] **dashboard-runs**: overview, runs list, run detail timeline, step tabs (screenshot, heal diff, pruned DOM), live view + takeover buttons, heal history (after Phases 4–6)
-- [ ] **dashboard-settings-extension**: settings page; extension page (download, connection status, tokens, mapping logs; after Phase 8 backend parts) **Plan written:** `docs/plans/dashboard-settings-extension.md` (two lanes: backend `settings-api` and the frontend pages; editable limits are included, no schema change).
+- [x] **dashboard-settings-extension**: settings page; extension page (download, connection status, tokens, mapping logs; after Phase 8 backend parts) **Plan written:** `docs/plans/dashboard-settings-extension.md` (two lanes: backend `settings-api` and the frontend pages; editable limits are included, no schema change).
 
 **Done when:** every screen from the design prompt exists with loading, empty and error states; the full demo can be run from the dashboard alone.
 
-**Phase 7 status:** `dashboard-shell`, `dashboard-data` and `dashboard-workflows` are merged (frontend tests and build pass). `dashboard-runs` is unblocked: the Phase 4–6 backend it needs (runs, run-steps, heals, `/runs/{id}/takeover|resume|live`) is merged and e2e-verified. The live view loads `/vnc/vnc.html?ticket=...` from the `ws_url` returned by `GET /runs/{id}/live` (view-only until takeover). `dashboard-settings-extension` waits for the Phase 8 backend.
+**Phase 7 status:** `dashboard-shell`, `dashboard-data` and `dashboard-workflows` are merged (frontend tests and build pass). `dashboard-runs` is unblocked: the Phase 4–6 backend it needs (runs, run-steps, heals, `/runs/{id}/takeover|resume|live`) is merged and e2e-verified. The live view loads `/vnc/vnc.html?ticket=...` from the `ws_url` returned by `GET /runs/{id}/live` (view-only until takeover). `dashboard-settings-extension` frontend pages (Extension, Settings, sidebar extension status) are built on `feat/settings-extension-pages` and tested with msw; the Settings page needs the `settings-api` backend lane (`GET/PATCH /settings`), which merges first.
 
 ---
 

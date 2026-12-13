@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.config import get_settings
 from app.engine import artifacts
 from app.engine.browser import session_path
 from app.engine.queue import CANCELLED_BY_USER, WORKER_STOPPED, claim_next_run
@@ -14,7 +15,7 @@ from app.engine.runner import ContextFactory, RunOutcome
 from app.engine.runner import execute_run as run_with
 from app.engine.step_types import MASK
 from app.engine.steps import StepContext, StepExecutor, StepResult
-from app.models import Credential, Run, RunStep
+from app.models import Credential, Run, RunStep, Setting
 from app.models.enums import RunStatus, StepStatus
 from tests.worker_helpers import add_run, add_workflow, make_credential
 
@@ -423,3 +424,54 @@ async def test_a_trace_that_cannot_be_masked_is_deleted_and_not_recorded(
     assert _trace_files(tmp_path) == []
     assert "discarding it" in caplog.text
     assert SECRET not in caplog.text
+
+
+async def test_saved_limit_overrides_apply_to_the_next_run(
+    session_factory: Factory, tmp_path: Path
+) -> None:
+    run = await _claimed(session_factory)
+    async with session_factory() as session:
+        session.add(Setting(key="max_ai_attempts_per_run", value=1))
+        session.add(Setting(key="pruned_dom_token_budget", value=4000))
+        await session.commit()
+    seen: list[StepContext] = []
+
+    async def capture(ctx: StepContext) -> StepResult:
+        seen.append(ctx)
+        return StepResult(status=StepStatus.PASSED)
+
+    await execute_run(
+        session_factory,
+        FakeContexts(FakeContext()),
+        run,
+        artifacts_dir=tmp_path,
+        executor=capture,
+        settings=get_settings().model_copy(update={"max_ai_attempts_per_run": 5}),
+    )
+
+    assert seen
+    assert seen[0].settings.max_ai_attempts_per_run == 1
+    assert seen[0].settings.pruner_token_budget == 4000
+    assert seen[0].state.guard.max_heals_per_run == 1
+
+
+async def test_runs_use_the_given_settings_when_nothing_is_saved(
+    session_factory: Factory, tmp_path: Path
+) -> None:
+    run = await _claimed(session_factory)
+    seen: list[StepContext] = []
+
+    async def capture(ctx: StepContext) -> StepResult:
+        seen.append(ctx)
+        return StepResult(status=StepStatus.PASSED)
+
+    await execute_run(
+        session_factory,
+        FakeContexts(FakeContext()),
+        run,
+        artifacts_dir=tmp_path,
+        executor=capture,
+        settings=get_settings().model_copy(update={"max_ai_attempts_per_run": 5}),
+    )
+
+    assert seen[0].settings.max_ai_attempts_per_run == 5

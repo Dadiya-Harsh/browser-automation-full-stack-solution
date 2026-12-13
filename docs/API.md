@@ -1125,7 +1125,7 @@ Query: `page`, `page_size`, `source_type` (`profile`/`document`), `source_id`, `
     "max_run_minutes": 10,
     "takeover_timeout_minutes": 15,
     "heal_min_confidence": 0.6,
-    "pruned_dom_token_budget": 3000
+    "pruned_dom_token_budget": 2500
   },
   "ai_providers": [
     { "name": "groq", "role": "primary", "configured": true, "model": "from-env", "last_error": null },
@@ -1141,6 +1141,8 @@ API keys are never returned. `configured` only says whether a key exists in `.en
 ```json
 { "limits": { "max_ai_attempts_per_step": 3, "heal_min_confidence": 0.7 } }
 ```
+A limit sent as `null` clears its saved override, so it falls back to the environment default. Limits left out are unchanged.
+
 **Response 200** — full Settings object.
 **Errors:** 422 out of range (e.g. `max_ai_attempts_per_step` must be 0 to 5; 0 turns AI healing off).
 

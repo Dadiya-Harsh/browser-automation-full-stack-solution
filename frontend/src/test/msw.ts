@@ -55,6 +55,9 @@ export const DEFAULT_WORKFLOW_DETAIL: WorkflowDetail = {
 export const defaultHandlers = [
   http.get("/api/auth/me", () => HttpResponse.json(TEST_USER)),
   http.get("/api/health", () => HttpResponse.json(TEST_HEALTH)),
+  http.get("/api/extension/status", () =>
+    HttpResponse.json({ connected: false, active_tokens: 0, last_seen_at: null }),
+  ),
   http.get("/api/runs", () => HttpResponse.json(emptyPage<RunRead>())),
   http.get("/api/workflows", () => HttpResponse.json(emptyPage<WorkflowRead>())),
   http.get("/api/workflows/:id", ({ params }) =>

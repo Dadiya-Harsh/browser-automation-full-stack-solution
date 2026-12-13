@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
+import { useExtensionStatus } from "../../api/hooks/useExtensionStatus";
 import { useHealth } from "../../api/hooks/useHealth";
 import { usePausedRunsCount } from "../../api/hooks/useOverview";
 import { cn } from "../../lib/cn";
@@ -31,6 +32,7 @@ export type SidebarProps = {
 export function Sidebar({ onNavigate }: SidebarProps) {
   const { data: pausedCount = 0 } = usePausedRunsCount();
   const { data: health, isError: isHealthError } = useHealth();
+  const { data: extension, isError: isExtensionError } = useExtensionStatus();
 
   const primaryItems: NavItem[] = [
     { to: "/", label: "Overview", icon: LayoutGrid, end: true },
@@ -122,7 +124,12 @@ export function Sidebar({ onNavigate }: SidebarProps) {
         </NavLink>
       </div>
 
-      <SidebarHealthCard health={health} isError={isHealthError} />
+      <SidebarHealthCard
+        health={health}
+        isError={isHealthError}
+        extension={extension}
+        isExtensionError={isExtensionError}
+      />
     </aside>
   );
 }

@@ -1,12 +1,27 @@
-import type { HealthRead } from "../../api/types";
+import type { ExtensionStatusRead, HealthRead } from "../../api/types";
 import { cn } from "../../lib/cn";
 
 export type SidebarHealthCardProps = {
   health: HealthRead | undefined;
   isError?: boolean;
+  extension?: ExtensionStatusRead;
+  isExtensionError?: boolean;
 };
 
-export function SidebarHealthCard({ health, isError = false }: SidebarHealthCardProps) {
+export function SidebarHealthCard({
+  health,
+  isError = false,
+  extension,
+  isExtensionError = false,
+}: SidebarHealthCardProps) {
+  const extensionLabel = isExtensionError
+    ? "Extension status unavailable"
+    : extension === undefined
+      ? "Checking extension..."
+      : extension.connected
+        ? "Extension connected"
+        : "Extension not connected";
+
   const workerAlive = health?.worker.alive ?? false;
   const aiHealthy =
     health !== undefined &&
@@ -46,6 +61,20 @@ export function SidebarHealthCard({ health, isError = false }: SidebarHealthCard
           aria-hidden="true"
         />
         <span>{workerLabel}</span>
+      </div>
+      <div className="mt-1.5 flex items-center gap-2">
+        <span
+          className={cn(
+            "h-2 w-2 shrink-0 rounded-full",
+            isExtensionError || extension === undefined
+              ? "bg-border-strong"
+              : extension.connected
+                ? "bg-success"
+                : "bg-paused",
+          )}
+          aria-hidden="true"
+        />
+        <span>{extensionLabel}</span>
       </div>
       <div className="mt-1.5 flex items-center gap-2">
         <span

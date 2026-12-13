@@ -108,3 +108,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   return (await response.json()) as T;
 }
+
+/** Fetches a binary file. Errors are parsed the same way as JSON calls so a 404 stays a typed ApiError. */
+export async function apiDownload(path: string): Promise<Blob> {
+  const response = await fetch(`${config.apiBaseUrl}${path}`, { credentials: "include" });
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return response.blob();
+}
