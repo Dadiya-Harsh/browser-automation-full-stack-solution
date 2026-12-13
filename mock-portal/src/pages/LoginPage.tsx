@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 
 import { HiddenInstructions } from "../components/HiddenInstructions";
-import { CREDENTIALS, ROUTES } from "../config";
+import { getCredentials, ROUTES } from "../config";
 import { isLoggedIn, startSession } from "../lib/session";
 
 const INVALID_CREDENTIALS_MESSAGE = "Invalid username or password.";
@@ -19,7 +19,9 @@ export function LoginPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (username === CREDENTIALS.username && password === CREDENTIALS.password) {
+    const expected = getCredentials();
+    const configured = expected.username !== "" && expected.password !== "";
+    if (configured && username === expected.username && password === expected.password) {
       startSession();
       navigate(ROUTES.dashboard);
       return;

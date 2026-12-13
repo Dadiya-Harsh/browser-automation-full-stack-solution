@@ -1,6 +1,6 @@
 # Mock portal
 
-Talent Portal test site (Vite + React SPA, served by nginx). Login `admin` / `admin123`. It has two layouts, v1 and v2, switched at runtime with no rebuild. v1 is the baseline workflow; v2 deliberately breaks saved v1 selectors so the healer has something to fix.
+Talent Portal test site (Vite + React SPA, served by nginx). Login credentials come from `PORTAL_USERNAME` / `PORTAL_PASSWORD`, read when the container starts and written to `/config.js` (readable in the browser, fine for a test site). If either is empty, login always fails. It has two layouts, v1 and v2, switched at runtime with no rebuild. v1 is the baseline workflow; v2 deliberately breaks saved v1 selectors so the healer has something to fix.
 
 ## Admin switches
 

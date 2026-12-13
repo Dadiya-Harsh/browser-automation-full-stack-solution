@@ -67,9 +67,9 @@ Then open:
 | API docs (Swagger) | http://localhost:8080/api/docs |
 | Mock portal | http://localhost:8090 |
 
-On every start the backend applies database migrations. When `SEED_DEMO_USER=true` (the `.env.example` default) it also creates the demo account if it is missing. With the same flag, and when `FERNET_KEY` is set, it also seeds the demo workflow **Add candidate - mock portal**: a credential `admin` / `admin123` for `http://mock-portal`, a "Demo candidate" profile with a sample resume PDF, and a 21-step workflow that logs in to the v1 mock portal, fills the 3-step Add Candidate form, submits it and asserts the success message. Seeding is idempotent (it skips if the workflow exists); with an empty `FERNET_KEY` it logs a warning and skips. Run it from the API (`POST /api/workflows/{id}/run`) with the worker running; v1 passes with no AI call. Saved sessions: after a successful run the browser session is saved for the credential, and the next run starts already logged in. The login steps (from the first step to the last one that uses `{{credential.*}}`, plus the click after it) are then probed briefly and recorded as `skipped` with a `session_active` note when their fields are not on the page, so the second run of the demo workflow skips straight to the dashboard. If a run that loaded a saved session fails (for example the session expired), the saved session is cleared so the next run logs in again; `PATCH /api/credentials/{id}` with `clear_session` also deletes the session file. Playwright traces are masked before they are kept: the credential's username and password are replaced in every entry of `trace.zip`. More sample workflows arrive with the Phase 9 features.
+On every start the backend applies database migrations. When `SEED_DEMO_USER=true` (the `.env.example` default) it also creates the dashboard account from `SEED_USER_EMAIL` / `SEED_USER_PASSWORD` if the email is missing (with either empty it logs an error and creates nothing). With the same flag, and when `FERNET_KEY` and `PORTAL_USERNAME` / `PORTAL_PASSWORD` are set, it also seeds the demo workflow **Add candidate - mock portal**: a credential from `PORTAL_USERNAME` / `PORTAL_PASSWORD` for `http://mock-portal`, a "Demo candidate" profile with a sample resume PDF, and a 21-step workflow that logs in to the v1 mock portal, fills the 3-step Add Candidate form, submits it and asserts the success message. Seeding is idempotent (it skips if the workflow exists); with an empty `FERNET_KEY` or portal credential it logs a warning and skips. Run it from the API (`POST /api/workflows/{id}/run`) with the worker running; v1 passes with no AI call. Saved sessions: after a successful run the browser session is saved for the credential, and the next run starts already logged in. The login steps (from the first step to the last one that uses `{{credential.*}}`, plus the click after it) are then probed briefly and recorded as `skipped` with a `session_active` note when their fields are not on the page, so the second run of the demo workflow skips straight to the dashboard. If a run that loaded a saved session fails (for example the session expired), the saved session is cleared so the next run logs in again; `PATCH /api/credentials/{id}` with `clear_session` also deletes the session file. Playwright traces are masked before they are kept: the credential's username and password are replaced in every entry of `trace.zip`. The sandbox workflows are listed under [Test targets](#test-targets).
 
-**Demo login:** `demo@autofill.local` / `demo1234`
+Sign in with the `SEED_USER_EMAIL` / `SEED_USER_PASSWORD` you set in `.env`. The mock portal login is `PORTAL_USERNAME` / `PORTAL_PASSWORD` from `.env` too.
 
 ### Generate the secrets
 
@@ -105,7 +105,14 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `DASHBOARD_ORIGIN` | no | empty | Origin the dashboard is served from, e.g. `http://localhost:8080`. `POST /extension/connect/approve` rejects a request whose `Origin` or `Referer` is present and differs. Empty compares the hostname with the request's `Host` |
 | `CONNECT_EXCHANGE_ATTEMPT_LIMIT` | no | `10` | Failed `POST /extension/connect/exchange` attempts allowed per client IP in the window before `429 rate_limited` |
 | `CONNECT_EXCHANGE_WINDOW_SECONDS` | no | `60` | Length of that window in seconds |
-| `SEED_DEMO_USER` | no | `true` | Creates the public demo admin (`demo@autofill.local`) on start. `.env.example` turns it on for local use; the default is off, so keep it off on any public deployment |
+| `SEED_DEMO_USER` | no | `true` | Creates the dashboard admin from `SEED_USER_*` and the demo workflow on start. `.env.example` turns it on for local use; the default is off, so keep it off on any public deployment |
+| `SEED_USER_EMAIL` | with seed | `demo@autofill.local` | Email of the seeded dashboard admin. Created only if absent, never overwritten |
+| `SEED_USER_PASSWORD` | with seed | your own | Password of the seeded admin. No built-in default: with it empty no user is created and an error is logged |
+| `PORTAL_USERNAME` | with seed | `admin` | Mock portal login. Read by the portal container and the demo workflow credential |
+| `PORTAL_PASSWORD` | with seed | your own | Mock portal password, same use. Empty skips the demo workflow seed |
+| `SAUCEDEMO_PASSWORD` | sandbox workflows | `secret_sauce` | Published SauceDemo test password |
+| `JUICESHOP_EMAIL` | sandbox workflows | `admin@juice-sh.op` | Juice Shop demo admin email |
+| `JUICESHOP_PASSWORD` | sandbox workflows | see `.env.example` | Juice Shop demo admin password |
 | `LOG_LEVEL` | no | `INFO` | Backend and worker log level |
 | `ARTIFACTS_DIR` | no | `/data/artifacts` | Where uploaded documents are stored. The default is the Compose `artifacts` volume mount, so leave it unset there |
 | `ACTION_DEFAULT_TIMEOUT_MS` | no | `8000` | Timeout for a step action when the step has none |
@@ -298,11 +305,28 @@ Project rules for the agent are in [`CLAUDE.md`](./CLAUDE.md).
 
 ## Test targets
 
-Only public automation sandboxes and the local mock portal are used:
+Only public automation sandboxes, a local Juice Shop and the local mock portal are used:
 
 - [The Internet](https://the-internet.herokuapp.com/): dynamic loading, frames, alerts, upload/download
 - [SauceDemo](https://www.saucedemo.com/): login and checkout, including edge-case users
-- [OWASP Juice Shop](https://demo.owasp-juice.shop/): SPA with auth and forms (or run it locally with Docker)
+- [OWASP Juice Shop](https://owasp-juice.shop/): SPA with auth and forms, run locally as the `juice-shop` compose service (pinned image, reached by the worker as `http://juice-shop:3000`, not published to the host)
+
+### Seeded sandbox workflows
+
+With `SEED_DEMO_USER=true` the backend also seeds these workflows on start (idempotent, looked up by name). Run one from the dashboard or `POST /api/workflows/{id}/run`. The worker needs outbound internet for SauceDemo and The Internet.
+
+| Workflow | Needs | What it does |
+|---|---|---|
+| `The Internet - dynamic loading` | nothing | Clicks Start, waits for the element that renders after 5 s, asserts "Hello World!" |
+| `The Internet - iframe` | nothing | Types into the TinyMCE editor inside its iframe |
+| `The Internet - file upload` | nothing | Uploads the demo resume, asserts "File Uploaded!" |
+| `The Internet - file download` | nothing | Downloads the first `.txt` link the page lists (the list is user-contributed, so the file name varies) |
+| `The Internet - JS alerts` | nothing | Clicks "Click for JS Alert" (Playwright accepts it) and asserts the result text the page logs |
+| `SauceDemo checkout` | `SAUCEDEMO_PASSWORD`, `FERNET_KEY` | Logs in as `standard_user`, buys the backpack, fills the checkout form from the "Sandbox shopper" profile, asserts "Thank you for your order" |
+| `SauceDemo checkout (problem_user)` | `SAUCEDEMO_PASSWORD`, `FERNET_KEY` | Edge-case demo: the same steps as `problem_user`, whose checkout form puts the last name into the first-name field, so Continue shows "Last Name is required". The finish step then fails and the run pauses for takeover, with a screenshot and DOM of the failed step. Assertions are not weakened |
+| `Juice Shop feedback` | `JUICESHOP_EMAIL`, `JUICESHOP_PASSWORD`, `FERNET_KEY`, the `juice-shop` service | Dismisses the welcome banner and cookie notice, logs in, opens the feedback form and fills the comment. It stops at the arithmetic CAPTCHA, which no step action can solve, so nothing is submitted and the success snackbar is not asserted |
+
+Each credentialed target is skipped with a warning (no values logged) when its variables or `FERNET_KEY` are empty. The credentials are encrypted with the Fernet key; the `.env.example` values are the published test logins of these sandboxes.
 
 ## License
 

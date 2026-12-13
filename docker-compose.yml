@@ -13,6 +13,13 @@ x-backend-env: &backend-env
   JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
   SEED_DEMO_USER: ${SEED_DEMO_USER:-false}
+  SEED_USER_EMAIL: ${SEED_USER_EMAIL:-}
+  SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
+  PORTAL_USERNAME: ${PORTAL_USERNAME:-}
+  PORTAL_PASSWORD: ${PORTAL_PASSWORD:-}
+  SAUCEDEMO_PASSWORD: ${SAUCEDEMO_PASSWORD:-}
+  JUICESHOP_EMAIL: ${JUICESHOP_EMAIL:-}
+  JUICESHOP_PASSWORD: ${JUICESHOP_PASSWORD:-}
   # Empty is allowed so the stack boots without AI keys; llm and crypto refuse to run while empty.
   GROQ_API_KEY: ${GROQ_API_KEY:-}
   GROQ_MODEL: ${GROQ_MODEL:-}
@@ -147,8 +154,20 @@ services:
         NODE_VERSION: ${NODE_VERSION:?set NODE_VERSION in .env}
         NGINX_VERSION: ${NGINX_VERSION:?set NGINX_VERSION in .env}
     restart: unless-stopped
+    environment:
+      PORTAL_USERNAME: ${PORTAL_USERNAME:-}
+      PORTAL_PASSWORD: ${PORTAL_PASSWORD:-}
     ports:
       - "${PORTAL_PORT:-8090}:80"
+
+  # Pinned release of OWASP Juice Shop for the seeded "Juice Shop feedback" workflow. The worker
+  # reaches it as http://juice-shop:3000; the loopback-only port lets you open it at
+  # http://localhost:3000 in your own browser.
+  juice-shop:
+    image: bkimminich/juice-shop:v20.5.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
 
 volumes:
   pgdata:

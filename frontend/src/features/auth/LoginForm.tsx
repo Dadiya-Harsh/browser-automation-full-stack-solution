@@ -10,10 +10,6 @@ import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { Input } from "../../components/Input";
 import { useToast } from "../../context/ToastContext";
-import { DemoCredentialsCard } from "./DemoCredentialsCard";
-
-const DEMO_EMAIL = "demo@autofill.local";
-const DEMO_PASSWORD = "demo1234";
 
 const loginSchema = z.object({
   email: z.string().trim().min(1, "Enter your email address").email("Enter a valid email"),
@@ -37,7 +33,6 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -61,12 +56,6 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
         setServerError("Couldn't reach the API. Please try again.");
       }
     }
-  }
-
-  function handleFillDemo() {
-    setServerError(null);
-    setValue("email", DEMO_EMAIL, { shouldValidate: true });
-    setValue("password", DEMO_PASSWORD, { shouldValidate: true });
   }
 
   return (
@@ -125,8 +114,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
 
           {showForgotHint ? (
             <p className="rounded border border-border bg-subtle px-3 py-2 text-xs text-fg-muted">
-              Ask your workspace administrator to reset your password or use the demo account below
-              in local review environments.
+              Ask your workspace administrator to reset your password.
             </p>
           ) : null}
 
@@ -141,8 +129,6 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
           </Button>
         </form>
       </Card>
-
-      <DemoCredentialsCard email={DEMO_EMAIL} password={DEMO_PASSWORD} onFill={handleFillDemo} />
     </div>
   );
 }

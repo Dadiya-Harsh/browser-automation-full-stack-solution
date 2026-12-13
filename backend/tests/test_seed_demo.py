@@ -1,15 +1,21 @@
+import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.config import Settings
 from app.db import create_engine
-from app.models import Workflow, WorkflowStep
+from app.models import Credential, Workflow, WorkflowStep
+from app.services import crypto
 from app.services.seed_demo import WORKFLOW_NAME, demo_steps, seed_demo_workflow
 from tests import portal_helpers as ph
+
+PORTAL_USER = "seed-test-user"
+PORTAL_PW = "seed-test-pw-1"
 
 # Every workflow column except the one the seed is allowed to change.
 OTHER_COLUMNS = (
@@ -37,7 +43,9 @@ async def engine(committed_database_settings: Settings) -> AsyncIterator[AsyncEn
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    return ph.portal_settings(tmp_path)
+    return ph.portal_settings(tmp_path).model_copy(
+        update={"portal_username": PORTAL_USER, "portal_password": SecretStr(PORTAL_PW)}
+    )
 
 
 async def _workflow(engine: AsyncEngine) -> Workflow:
@@ -87,3 +95,39 @@ async def test_seeding_twice_changes_nothing(engine: AsyncEngine, settings: Sett
 
     second = await _workflow(engine)
     assert (second.headed, _snapshot(second)) == (first.headed, _snapshot(first))
+
+
+async def test_the_credential_is_created_from_settings(
+    engine: AsyncEngine, settings: Settings
+) -> None:
+    await seed_demo_workflow(engine, settings)
+
+    async with async_sessionmaker(engine)() as session:
+        credential = (await session.scalars(select(Credential))).one()
+    assert credential.username == PORTAL_USER
+    assert crypto.decrypt(credential.password_encrypted, settings) == PORTAL_PW
+
+
+@pytest.mark.parametrize("blank", [{"portal_password": SecretStr("")}, {"portal_username": ""}])
+async def test_seed_is_skipped_when_a_portal_value_is_empty(
+    engine: AsyncEngine,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+    blank: dict[str, object],
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        assert await seed_demo_workflow(engine, settings.model_copy(update=blank)) is False
+
+    async with async_sessionmaker(engine)() as session:
+        assert (await session.scalars(select(Workflow))).all() == []
+    assert "PORTAL_USERNAME" in caplog.text
+    assert PORTAL_PW not in caplog.text
+
+
+async def test_seeding_never_logs_the_portal_password(
+    engine: AsyncEngine, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        await seed_demo_workflow(engine, settings)
+
+    assert PORTAL_PW not in caplog.text

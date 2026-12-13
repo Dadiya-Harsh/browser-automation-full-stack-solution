@@ -32,7 +32,12 @@ EXPIRE_MINUTES = 30
 @pytest.fixture
 def settings() -> Settings:
     return get_settings().model_copy(
-        update={"jwt_secret": SecretStr(SECRET), "jwt_expire_minutes": EXPIRE_MINUTES}
+        update={
+            "jwt_secret": SecretStr(SECRET),
+            "jwt_expire_minutes": EXPIRE_MINUTES,
+            "seed_user_email": EMAIL,
+            "seed_user_password": SecretStr(PASSWORD),
+        }
     )
 
 
@@ -343,11 +348,13 @@ async def test_passwords_never_appear_in_logs(
         assert secret not in logged
 
 
-async def test_seed_creates_the_demo_admin_once(committed_database_settings: Settings) -> None:
+async def test_seed_creates_the_user_from_settings_once(
+    committed_database_settings: Settings, settings: Settings
+) -> None:
     engine = create_engine(committed_database_settings)
     try:
-        assert await auth_service.seed_demo_user(engine) is True
-        assert await auth_service.seed_demo_user(engine) is False
+        assert await auth_service.seed_demo_user(engine, settings) is True
+        assert await auth_service.seed_demo_user(engine, settings) is False
         async with AsyncSession(engine) as db:
             users = (await db.scalars(select(User))).all()
             count = await db.scalar(select(func.count()).select_from(User))
@@ -355,20 +362,59 @@ async def test_seed_creates_the_demo_admin_once(committed_database_settings: Set
         await engine.dispose()
 
     assert count == 1
-    assert users[0].email == auth_service.DEMO_EMAIL
+    assert users[0].email == EMAIL
     assert users[0].role is UserRole.ADMIN
-    assert auth_service.verify_password(users[0].password_hash, auth_service.DEMO_PASSWORD)
+    assert auth_service.verify_password(users[0].password_hash, PASSWORD)
 
 
-async def test_seed_leaves_an_existing_demo_user_untouched(
+@pytest.mark.parametrize("blank", [{"seed_user_password": SecretStr("")}, {"seed_user_email": ""}])
+async def test_seed_is_skipped_with_an_error_when_a_value_is_empty(
     committed_database_settings: Settings,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+    blank: dict[str, object],
+) -> None:
+    engine = create_engine(committed_database_settings)
+    try:
+        with caplog.at_level(logging.ERROR):
+            assert (
+                await auth_service.seed_demo_user(engine, settings.model_copy(update=blank))
+                is False
+            )
+        async with AsyncSession(engine) as db:
+            count = await db.scalar(select(func.count()).select_from(User))
+    finally:
+        await engine.dispose()
+
+    assert count == 0
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
+    assert PASSWORD not in caplog.text
+
+
+async def test_seed_never_logs_the_password(
+    committed_database_settings: Settings,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    engine = create_engine(committed_database_settings)
+    try:
+        with caplog.at_level(logging.DEBUG):
+            await auth_service.seed_demo_user(engine, settings)
+    finally:
+        await engine.dispose()
+
+    assert PASSWORD not in caplog.text
+
+
+async def test_seed_leaves_an_existing_user_untouched(
+    committed_database_settings: Settings, settings: Settings
 ) -> None:
     engine = create_engine(committed_database_settings)
     try:
         async with AsyncSession(engine) as db:
-            db.add(User(email=auth_service.DEMO_EMAIL, password_hash="custom-hash"))
+            db.add(User(email=EMAIL, password_hash="custom-hash"))
             await db.commit()
-        assert await auth_service.seed_demo_user(engine) is False
+        assert await auth_service.seed_demo_user(engine, settings) is False
         async with AsyncSession(engine) as db:
             stored = await db.scalar(select(User))
     finally:

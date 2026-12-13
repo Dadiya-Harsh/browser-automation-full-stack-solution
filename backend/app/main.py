@@ -29,6 +29,7 @@ from app.services.auth import create_login_limiter, seed_demo_user
 from app.services.connect_codes import ConnectCodeStore
 from app.services.crypto import CryptoError
 from app.services.seed_demo import seed_demo_workflow
+from app.services.seed_sandbox import seed_sandbox_workflows
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ API_PREFIX = "/api"
 
 async def _seed_demo_user(app: FastAPI) -> None:
     try:
-        if await seed_demo_user(app.state.engine):
+        if await seed_demo_user(app.state.engine, get_settings()):
             logger.info("demo user created")
     except (SQLAlchemyError, OSError):
         # /health reports the database as down, so a missing database must not stop startup.
@@ -52,6 +53,15 @@ async def _seed_demo_workflow(app: FastAPI) -> None:
         logger.error("could not seed the demo workflow", exc_info=True)
 
 
+async def _seed_sandbox_workflows(app: FastAPI) -> None:
+    try:
+        created = await seed_sandbox_workflows(app.state.engine, get_settings())
+        if created:
+            logger.info("sandbox workflows created", extra={"count": created})
+    except (SQLAlchemyError, OSError, CryptoError):
+        logger.error("could not seed the sandbox workflows", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     settings = get_settings()
@@ -60,6 +70,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     if settings.seed_demo_user:
         await _seed_demo_user(app)
         await _seed_demo_workflow(app)
+        await _seed_sandbox_workflows(app)
     logger.info("backend started")
     yield
     await app.state.engine.dispose()

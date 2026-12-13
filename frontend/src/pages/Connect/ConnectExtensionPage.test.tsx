@@ -173,7 +173,8 @@ describe("ConnectExtensionPage", () => {
     );
 
     renderAt("/connect-extension?device=Work%20laptop");
-    await user.click(await screen.findByRole("button", { name: "Fill demo credentials" }));
+    await user.type(await screen.findByLabelText("Email"), "user@example.com");
+    await user.type(screen.getByLabelText("Password"), "test-password");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(

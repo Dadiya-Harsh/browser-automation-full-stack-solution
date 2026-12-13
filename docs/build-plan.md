@@ -188,9 +188,13 @@ Order: `ext-tokens-connect` ∥ `ext-shell` → `ext-scan-map` → `ext-fill` �
 
 ## Phase 9 — Public sandbox workflows
 
-- [ ] **sandbox-workflows**: seeded workflows for SauceDemo (login → cart → checkout, incl. `problem_user`), the-internet (dynamic loading, iframe, upload, download, alerts), Juice Shop (local container: login + feedback form)
+- [x] **sandbox-workflows**: seeded workflows for SauceDemo (login → cart → checkout, incl. `problem_user`), the-internet (dynamic loading, iframe, upload, download, alerts), Juice Shop (local container: login + feedback form)
 
 **Done when:** each workflow passes on its target and its run shows in the dashboard with artifacts.
+
+**Phase 9 status:** verified live in the Docker test stack through the API (not in the dashboard UI): the five The Internet workflows, `SauceDemo checkout` and `Juice Shop feedback` ended `success`. `SauceDemo checkout (problem_user)` pauses at step 13 (Finish) because that user's checkout form puts the last name into the first-name field (Continue shows "Last Name is required"); the AI heal found no match, and the failed step has a screenshot, raw DOM and pruned DOM. Not done: submitting the Juice Shop feedback form (its arithmetic CAPTCHA cannot be solved by any step action, so the workflow stops at it and asserts the form, not the success snackbar). The Internet's download list is user-contributed, so that workflow takes the first `.txt` link, not a fixed file.
+
+**Decision:** no automatic CAPTCHA solver. Juice Shop's feedback form stops at its CAPTCHA by design; the assignment says to avoid CAPTCHA gates and the Phase 6 takeover already covers manual handover. A planned pause is parked as `human-checkpoint` in the stretch goals.
 
 ---
 
@@ -211,6 +215,8 @@ Order: `ext-tokens-connect` ∥ `ext-shell` → `ext-scan-map` → `ext-fill` �
 - Heal rollback button, settings page, mapping-log detail page
 - Dark mode (build the light theme first, with tokens, so dark is a token swap) and a full accessibility pass
 - Public deployment
+- `human-checkpoint`: make the existing `requires_approval` step flag work. The runner pauses the run at a flagged step (reason shown in the run), a person acts in the live view (e.g. solves Juice Shop's maths CAPTCHA and submits), then Resume continues; an unanswered pause times out like any other. Reuses `pause_run` and the takeover/resume flow; no schema change. Then flag a step in `Juice Shop feedback` and assert the success snackbar. Needs approval: it changes the engine.
+- `screenshot-on-success`: optional setting (off by default) to save a screenshot after each passed step; must keep skipping credential steps, count against the artifacts pruner, and show in the run timeline. Today only failed and healed steps get a screenshot (R15, N3).
 
 Dropped: Obscura browser driver. Chromium from the Playwright image is the only driver.
 

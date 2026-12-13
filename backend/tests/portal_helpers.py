@@ -26,8 +26,9 @@ Factory = async_sessionmaker[AsyncSession]
 PORTAL_URL = os.environ.get("PORTAL_URL", "http://mock-portal")
 LOGIN_STEP_COUNT = 6
 FAST_TIMEOUT_MS = 1500
-# Used only to prove it never shows up anywhere; the portal's own password is a public demo value.
-PORTAL_PASSWORD = "admin123"
+# The real portal container reads its login from the same env, so the seeded credential matches.
+# Used here to prove the password never shows up in logs, traces or stored rows.
+PORTAL_PASSWORD = get_settings().portal_password.get_secret_value()
 
 
 def portal_settings(artifacts_dir: Path) -> Settings:

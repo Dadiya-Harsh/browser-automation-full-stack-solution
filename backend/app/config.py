@@ -31,8 +31,18 @@ class Settings(BaseSettings):
     # "Connect extension" code exchange: failed attempts allowed per client in the window.
     connect_exchange_attempt_limit: int = Field(default=10, ge=1)
     connect_exchange_window_seconds: float = Field(default=60.0, gt=0)
-    # The demo account has a public password, so it is created only when this is turned on.
+    # The demo account is created only when this is turned on, from the two values below. Either
+    # one empty means no account is created (an error is logged); there is no built-in default.
     seed_demo_user: bool = False
+    seed_user_email: str = ""
+    seed_user_password: SecretStr = SecretStr("")
+    # Credential of the mock portal, used by the demo workflow seed and by the portal container.
+    portal_username: str = ""
+    portal_password: SecretStr = SecretStr("")
+    # Public sandbox sites used by the sandbox workflows. Empty means that workflow is not seeded.
+    saucedemo_password: SecretStr = SecretStr("")
+    juiceshop_email: str = ""
+    juiceshop_password: SecretStr = SecretStr("")
 
     # Empty is allowed so the app boots without keys; llm.py and crypto.py refuse to run if empty.
     groq_api_key: SecretStr = SecretStr("")

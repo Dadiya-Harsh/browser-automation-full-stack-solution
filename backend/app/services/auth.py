@@ -1,4 +1,4 @@
-"""Password hashing, session tokens, login and the demo user."""
+"""Password hashing, session tokens, login and the seeded dashboard user."""
 
 import asyncio
 import logging
@@ -25,11 +25,6 @@ SESSION_COOKIE_NAME = "af_session"
 JWT_ALGORITHM = "HS256"
 LOGIN_ATTEMPT_LIMIT = 5
 LOGIN_WINDOW_SECONDS = 300
-
-# Published in README.md so anyone can try the dashboard. Seeded only when the email is absent;
-# change it after the first login on any shared deployment.
-DEMO_EMAIL = "demo@autofill.local"
-DEMO_PASSWORD = "demo1234"
 
 _hasher = PasswordHasher()
 # Verified against when the email is unknown, so both failure paths cost the same time.
@@ -140,16 +135,24 @@ async def change_password(
     await session.commit()
 
 
-async def seed_demo_user(engine: AsyncEngine) -> bool:
-    """Create the demo admin if its email is absent. Returns True when a row was added."""
+async def seed_demo_user(engine: AsyncEngine, settings: Settings) -> bool:
+    """Create the seed admin from settings if its email is absent. Returns True when added."""
+    email = normalize_email(settings.seed_user_email)
+    password = settings.seed_user_password.get_secret_value()
+    if not email or not password:
+        logger.error(
+            "SEED_DEMO_USER is on but SEED_USER_EMAIL or SEED_USER_PASSWORD is empty: "
+            "no dashboard user was created"
+        )
+        return False
     async with AsyncSession(engine, expire_on_commit=False) as session:
-        if await get_user_by_email(session, DEMO_EMAIL) is not None:
+        if await get_user_by_email(session, email) is not None:
             return False
-        password_hash = await hash_password_async(DEMO_PASSWORD)
+        password_hash = await hash_password_async(password)
         # ON CONFLICT keeps two backends starting at once from failing on the unique email.
         statement = (
             insert(User)
-            .values(email=DEMO_EMAIL, password_hash=password_hash, role=UserRole.ADMIN)
+            .values(email=email, password_hash=password_hash, role=UserRole.ADMIN)
             .on_conflict_do_nothing(index_elements=["email"])
         )
         result = await session.execute(statement)

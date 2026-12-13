@@ -1,6 +1,18 @@
 // Single source of truth for every constant the v1 portal and its tests rely on.
 
-export const CREDENTIALS = { username: "admin", password: "admin123" } as const;
+type PortalConfig = { username?: string; password?: string };
+
+declare global {
+  interface Window {
+    __PORTAL_CONFIG__?: PortalConfig;
+  }
+}
+
+// Injected at container start via /config.js; read per call so a missing file means "no login possible".
+export function getCredentials(): { username: string; password: string } {
+  const config = window.__PORTAL_CONFIG__;
+  return { username: config?.username ?? "", password: config?.password ?? "" };
+}
 
 export const SESSION_COOKIE = "portal_session";
 export const SESSION_COOKIE_VALUE = "v1-authenticated";

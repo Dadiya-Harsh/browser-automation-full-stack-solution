@@ -33,7 +33,7 @@ describe("Dashboard shell", () => {
     ).toBeInTheDocument();
   });
 
-  it("fills demo credentials and signs in to the empty onboarding overview", async () => {
+  it("signs in to the empty onboarding overview", async () => {
     const user = userEvent.setup();
     let signedIn = false;
 
@@ -55,8 +55,8 @@ describe("Dashboard shell", () => {
 
     render(<App />);
 
-    const fillButton = await screen.findByRole("button", { name: "Fill demo credentials" });
-    await user.click(fillButton);
+    await user.type(await screen.findByLabelText("Email"), "user@example.com");
+    await user.type(screen.getByLabelText("Password"), "test-password");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(

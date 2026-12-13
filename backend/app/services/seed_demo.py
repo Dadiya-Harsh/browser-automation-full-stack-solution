@@ -1,7 +1,8 @@
 """Demo data: the "Add candidate - mock portal" workflow with its credential and profile.
 
 Idempotent: every row is looked up before it is created, so restarts never duplicate anything.
-The credential password is encrypted with the Fernet key, so seeding is skipped without one.
+The credential comes from PORTAL_USERNAME / PORTAL_PASSWORD and is encrypted with the Fernet key,
+so seeding is skipped without any of the three.
 """
 
 import logging
@@ -25,9 +26,6 @@ PORTAL_URL = "http://mock-portal"
 START_URL = f"{PORTAL_URL}/login?modal=0"
 WORKFLOW_NAME = "Add candidate - mock portal"
 CREDENTIAL_NAME = "Mock portal (demo)"
-CREDENTIAL_USERNAME = "admin"
-# Public password of the mock portal, not a real secret.
-CREDENTIAL_PASSWORD = "admin123"
 PROFILE_NAME = "Demo candidate"
 RESUME_ID = uuid.uuid5(uuid.NAMESPACE_URL, "autofill-agent/demo/resume")
 RESUME_FILENAME = "demo-resume.pdf"
@@ -53,7 +51,7 @@ LONG_TIMEOUT_MS = 15_000
 SUCCESS_SELECTOR = "#success-message, #save-confirmation"
 
 
-def _step(order: int, action: StepAction, intent: str, **fields: Any) -> StepInput:
+def make_step(order: int, action: StepAction, intent: str, **fields: Any) -> StepInput:
     return StepInput(order=order, action=action, intent=intent, **fields)
 
 
@@ -64,20 +62,20 @@ def demo_steps() -> list[StepInput]:
     fill = StepAction.FILL
     click = StepAction.CLICK
     return [
-        _step(
+        make_step(
             1,
             StepAction.GOTO,
             "Open the portal login page",
             options={"url": "{{workflow.start_url}}"},
         ),
-        _step(
+        make_step(
             2,
             StepAction.DISMISS_MODAL,
             "Close the cookie popup if it shows",
             selector="#cookie-accept",
             fallback_selectors=["#cookie-close"],
         ),
-        _step(
+        make_step(
             3,
             fill,
             "Username field",
@@ -85,7 +83,7 @@ def demo_steps() -> list[StepInput]:
             fallback_selectors=["input[name=username]"],
             value_template="{{credential.username}}",
         ),
-        _step(
+        make_step(
             4,
             fill,
             "Password field",
@@ -93,8 +91,8 @@ def demo_steps() -> list[StepInput]:
             fallback_selectors=["input[type=password]"],
             value_template="{{credential.password}}",
         ),
-        _step(5, click, "Log in button", selector="#login-button"),
-        _step(
+        make_step(5, click, "Log in button", selector="#login-button"),
+        make_step(
             6,
             StepAction.WAIT_FOR,
             "Dashboard data has loaded",
@@ -102,13 +100,13 @@ def demo_steps() -> list[StepInput]:
             timeout_ms=LONG_TIMEOUT_MS,
             options={"state": "visible"},
         ),
-        _step(
+        make_step(
             7,
             click,
             "Open the Add Candidate page",
             selector='nav[aria-label="Main"] a[href="/candidates/new"]',
         ),
-        _step(
+        make_step(
             8,
             fill,
             "Full name field",
@@ -116,7 +114,7 @@ def demo_steps() -> list[StepInput]:
             fallback_selectors=["input[name=full-name]"],
             value_template="{{profile.full_name}}",
         ),
-        _step(
+        make_step(
             9,
             fill,
             "Email field",
@@ -124,7 +122,7 @@ def demo_steps() -> list[StepInput]:
             fallback_selectors=["input[name=email]"],
             value_template="{{profile.email}}",
         ),
-        _step(
+        make_step(
             10,
             fill,
             "Date of birth field",
@@ -132,8 +130,8 @@ def demo_steps() -> list[StepInput]:
             fallback_selectors=["input[name=date-of-birth]"],
             value_template="{{profile.date_of_birth}}",
         ),
-        _step(11, click, "Next button on step 1", selector="#next-button"),
-        _step(
+        make_step(11, click, "Next button on step 1", selector="#next-button"),
+        make_step(
             12,
             StepAction.SELECT,
             "Current role dropdown",
@@ -141,38 +139,40 @@ def demo_steps() -> list[StepInput]:
             value_template="{{profile.current_role}}",
             options={"match": "label"},
         ),
-        _step(
+        make_step(
             13,
             fill,
             "Years of experience field",
             selector="#years-of-experience",
             value_template="{{profile.years_of_experience}}",
         ),
-        _step(14, fill, "Skills field", selector="#skills", value_template="{{profile.skills}}"),
-        _step(
+        make_step(
+            14, fill, "Skills field", selector="#skills", value_template="{{profile.skills}}"
+        ),
+        make_step(
             15,
             fill,
             "Notice period field",
             selector="#notice-period",
             value_template="{{profile.notice_period_days}}",
         ),
-        _step(
+        make_step(
             16,
             StepAction.CHECK,
             "Willing to relocate checkbox",
             selector="#relocate",
             value_template="{{profile.willing_to_relocate}}",
         ),
-        _step(17, click, "Next button on step 2", selector="#next-button"),
-        _step(
+        make_step(17, click, "Next button on step 2", selector="#next-button"),
+        make_step(
             18,
             StepAction.UPLOAD,
             "Resume upload",
             selector="#resume",
             options={"file_template": "{{profile.files.resume}}"},
         ),
-        _step(19, click, "Submit button", selector="#submit-button"),
-        _step(
+        make_step(19, click, "Submit button", selector="#submit-button"),
+        make_step(
             20,
             StepAction.ASSERT_TEXT,
             "Success message names the candidate",
@@ -194,15 +194,15 @@ async def _get_or_create_credential(session: AsyncSession, settings: Settings) -
     credential = Credential(
         name=CREDENTIAL_NAME,
         site_url=PORTAL_URL,
-        username=CREDENTIAL_USERNAME,
-        password_encrypted=crypto.encrypt(CREDENTIAL_PASSWORD, settings),
+        username=settings.portal_username,
+        password_encrypted=crypto.encrypt(settings.portal_password.get_secret_value(), settings),
     )
     session.add(credential)
     await session.flush()
     return credential
 
 
-async def _ensure_resume(session: AsyncSession, artifacts_dir: Path) -> Document:
+async def ensure_resume(session: AsyncSession, artifacts_dir: Path) -> Document:
     document = await session.get(Document, RESUME_ID)
     if document is not None:
         return document
@@ -265,6 +265,11 @@ async def seed_demo_workflow(engine: AsyncEngine, settings: Settings) -> bool:
     if not settings.fernet_key.get_secret_value():
         logger.warning("FERNET_KEY is empty: skipping the demo workflow and credential seed")
         return False
+    if not settings.portal_username or not settings.portal_password.get_secret_value():
+        logger.warning(
+            "PORTAL_USERNAME or PORTAL_PASSWORD is empty: skipping the demo workflow seed"
+        )
+        return False
     async with AsyncSession(engine, expire_on_commit=False) as session:
         existing = await session.scalar(select(Workflow).where(Workflow.name == WORKFLOW_NAME))
         if existing is not None:
@@ -274,7 +279,7 @@ async def seed_demo_workflow(engine: AsyncEngine, settings: Settings) -> bool:
                 logger.info("demo workflow switched to headed")
             return False
         credential = await _get_or_create_credential(session, settings)
-        document = await _ensure_resume(session, settings.artifacts_dir)
+        document = await ensure_resume(session, settings.artifacts_dir)
         profile = await _get_or_create_profile(session, document)
         await _add_workflow(session, credential, profile)
         await session.commit()
