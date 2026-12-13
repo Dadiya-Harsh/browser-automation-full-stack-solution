@@ -1,0 +1,63 @@
+# TLS front door for the production override (docker-compose.prod.yml). No secrets: every value
+# comes from the environment. Certificates are issued and renewed automatically (Let's Encrypt).
+{
+	email {$ACME_EMAIL}
+	# Proxy trust (Cloudflare or none): deploy/caddy/<CLOUDFLARE_PROXY>/global.caddy
+	import /etc/caddy/modes/{$CLOUDFLARE_PROXY}/global.caddy
+}
+
+# Reusable pieces shared by both sites.
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		# The dashboard embeds its own /vnc live view and document previews, so same-origin only.
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+(proxy_upstream) {
+	reverse_proxy {args[0]} {
+		# The visitor's address as Caddy resolved it (CF-Connecting-IP only from a trusted proxy),
+		# as the single value nginx's real_ip reads. Never forwards a client-supplied chain.
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+(log_without_query) {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			# The live-view ticket travels in the query string: never write any query to the log.
+			request>uri regexp \?.*$ ""
+			# Same-origin sub-requests carry the full page URL (with its query) as the Referer.
+			request>headers>Referer delete
+		}
+	}
+}
+
+# Dashboard, API and live view. nginx in the frontend container does the routing.
+{$DOMAIN} {
+	import security_headers
+	import log_without_query
+
+	# Swagger and the schema are for local use only.
+	@api_docs path /api/docs /api/docs/* /api/openapi.json /api/redoc /api/redoc/*
+	respond @api_docs 404
+
+	import /etc/caddy/modes/{$CLOUDFLARE_PROXY}/site.caddy
+	import proxy_upstream frontend:80
+}
+
+# Optional second site so the extension can be tried on the mock portal form from your own
+# browser. docker-compose.prod.yml turns an unset PORTAL_DOMAIN into `localhost:8081`, which is not published.
+{$PORTAL_DOMAIN} {
+	import security_headers
+	import log_without_query
+
+	import /etc/caddy/modes/{$CLOUDFLARE_PROXY}/site.caddy
+	import proxy_upstream mock-portal:80
+}

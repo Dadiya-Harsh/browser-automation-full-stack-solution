@@ -11,10 +11,24 @@ map $vnc_ticket_arg $vnc_ticket {
     ""      $cookie_vnc_ticket;
 }
 
+# Behind Caddy the scheme nginx sees is always http, so trust the forwarded one (only Caddy can
+# reach this port in prod; in dev there is no proxy and the client could only mislabel itself).
+map $http_x_forwarded_proto $forwarded_proto {
+    default $scheme;
+    https   https;
+}
+
+# The live-view cookie is Secure only when the visitor is on HTTPS, so the plain-http dev stack
+# keeps working.
+map $forwarded_proto $vnc_cookie_secure {
+    default "";
+    https   "; Secure";
+}
+
 # Max-Age is a literal because compose only passes BACKEND_PORT to envsubst; keep it in step
 # with LIVE_TICKET_TTL_SECONDS (300) by hand.
 map $vnc_ticket_arg $vnc_ticket_cookie {
-    default "vnc_ticket=$vnc_ticket_arg; Path=/vnc/; HttpOnly; SameSite=Strict; Max-Age=300";
+    default "vnc_ticket=$vnc_ticket_arg; Path=/vnc/; HttpOnly; SameSite=Strict; Max-Age=300$vnc_cookie_secure";
     ""      "";
 }
 
@@ -35,8 +49,9 @@ server {
         proxy_pass http://backend:${BACKEND_PORT};
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        # Never append to a client-supplied X-Forwarded-For: the backend trusts only this value.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
     }
 
     # Only nginx's own auth subrequests may reach the ticket check.
@@ -63,6 +78,9 @@ server {
         add_header Set-Cookie $vnc_ticket_cookie;
         # The worker's address is looked up per request through Docker's DNS.
         resolver 127.0.0.11 valid=10s ipv6=off;
+        # websockify re-checks the ticket itself and reads it from `token`; the query string the
+        # client sent follows, so a client-supplied `token` is never the one websockify sees first.
+        set $args "token=$vnc_ticket&$args";
         rewrite ^/vnc/(.*)$ /$1 break;
         proxy_pass http://$vnc_upstream;
         proxy_http_version 1.1;

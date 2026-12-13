@@ -5,6 +5,8 @@ ever served as an attachment. Failing to capture is logged and never hides the s
 """
 
 import asyncio
+import base64
+import binascii
 import hashlib
 import html
 import json
@@ -118,8 +120,49 @@ async def capture_failure(
     return FailureArtifacts(screenshot, dom)
 
 
+# Shorter encodings would also match unrelated bytes in screenshots and other binary entries.
+MIN_ENCODED_LENGTH = 8
+# Characters of a base64 string that depend on bytes before the secret, by its offset in the
+# 3-byte group; the end needs the trailing partial group trimmed, see `_base64_forms`.
+_BASE64_LEADING_SKIP = {0: 0, 1: 2, 2: 3}
+_BASE64_ALPHABETS = (None, b"-_")
+
+
+def _base64_forms(secret: str) -> set[str]:
+    """Base64 spellings of a secret wherever it sits inside a larger encoded value.
+
+    A secret starting at any of the three offsets of a 3-byte group encodes differently, and the
+    characters shared with its neighbours change. Only the characters that depend on the secret
+    alone are kept, in the standard and URL-safe alphabets, so `user:secret` in a Basic auth
+    header or a base64 JSON body is still found. Padding is never part of a form.
+    """
+    data = secret.encode("utf-8")
+    forms: set[str] = set()
+    for offset, skip in _BASE64_LEADING_SKIP.items():
+        total = offset + len(data)
+        trailing = 0 if total % 3 == 0 else 1
+        for alphabet in _BASE64_ALPHABETS:
+            raw = bytes(offset) + data
+            encoded = (
+                base64.b64encode(raw)
+                if alphabet is None
+                else base64.b64encode(raw, altchars=alphabet)
+            )
+            core = encoded.rstrip(b"=").decode("ascii")
+            core = core[skip : len(core) - trailing]
+            if len(core) >= MIN_ENCODED_LENGTH:
+                forms.add(core)
+    return forms
+
+
+def _hex_forms(secret: str) -> set[str]:
+    hexed = binascii.hexlify(secret.encode("utf-8")).decode("ascii")
+    return {hexed, hexed.upper()} if len(hexed) >= MIN_ENCODED_LENGTH else set()
+
+
 def _secret_variants(secrets: Iterable[str]) -> list[bytes]:
-    """Every spelling a secret can take in a trace: raw, JSON-escaped (also nested), URL, HTML."""
+    """Every spelling a secret can take in a trace: raw, JSON-escaped (also nested), URL, HTML,
+    base64 (standard and URL-safe, at any offset) and hex."""
     forms: set[str] = set()
     for secret in secrets:
         if not secret:
@@ -137,6 +180,8 @@ def _secret_variants(secrets: Iterable[str]) -> list[bytes]:
                 html.escape(secret),
             }
         )
+        forms.update(_base64_forms(secret))
+        forms.update(_hex_forms(secret))
     # Longest first so a shorter secret can't leave the tail of a longer one behind.
     return sorted((form.encode("utf-8") for form in forms if form), key=len, reverse=True)
 

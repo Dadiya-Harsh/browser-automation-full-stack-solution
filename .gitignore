@@ -227,3 +227,6 @@ __marimo__/
 # Node
 node_modules/
 *.tsbuildinfo
+
+# Extension release zips (scripts/release-extension.sh)
+release/

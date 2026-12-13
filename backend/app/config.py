@@ -3,9 +3,12 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
+
+# The .env.example value. A seeded admin with it must never reach a public (HTTPS-only) deployment.
+PLACEHOLDER_SEED_PASSWORD = "change-me-demo-password"
 
 
 class Settings(BaseSettings):
@@ -112,6 +115,20 @@ class Settings(BaseSettings):
     novnc_host: str = "worker"
     novnc_port: int = Field(default=6080, ge=1, le=65535)
     novnc_view_port: int = Field(default=6081, ge=1, le=65535)
+    # Where the noVNC servers in the worker re-check each connection's live ticket.
+    novnc_auth_url: str = "http://backend:8000/api/internal/vnc-auth"
+
+    @model_validator(mode="after")
+    def _refuse_placeholder_seed_password(self) -> "Settings":
+        # cookie_secure marks a public HTTPS deployment; local dev keeps the placeholder working.
+        if self.cookie_secure and self.seed_demo_user:
+            password = self.seed_user_password.get_secret_value()
+            if not password or password == PLACEHOLDER_SEED_PASSWORD:
+                raise ValueError(
+                    "SEED_DEMO_USER=true with COOKIE_SECURE=true needs your own strong "
+                    "SEED_USER_PASSWORD (not empty, not the .env.example placeholder)"
+                )
+        return self
 
     @property
     def database_url(self) -> URL:

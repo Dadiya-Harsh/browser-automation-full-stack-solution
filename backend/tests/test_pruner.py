@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
-from playwright.async_api import async_playwright
+from playwright.async_api import Browser, Page, Route, async_playwright
 
 from app.config import Settings
 from app.engine.pruner import (
@@ -14,8 +14,10 @@ from app.engine.pruner import (
     PrunedPage,
     PruneIntent,
     SnapshotElement,
+    collect_snapshot,
     estimate_tokens,
     parse_snapshot,
+    primary_role,
     prune,
     render_line,
 )
@@ -270,3 +272,94 @@ async def test_extractor_keeps_user_data_out_of_rendered_output(settings: Settin
     assert 'label="Full name"' in pruned.text
     assert 'aria_label="Country"' in pruned.text
     assert 'text="Save"' in pruned.text
+
+
+def test_primary_role_takes_first_known_token() -> None:
+    assert primary_role("presentation button") == "button"
+    assert primary_role("  SearchBox ") == "searchbox"
+    assert primary_role("custom") == "custom"
+    assert primary_role(None) == ""
+
+
+def test_searchbox_spinbutton_and_token_list_roles_send_no_text(settings: Settings) -> None:
+    raw = [
+        {"tag": "div", "role": "searchbox", "text": "typed query"},
+        {"tag": "div", "role": "spinbutton", "text": "typed 42"},
+        {"tag": "div", "role": "foo combobox", "text": "picked Atlantis"},
+        {"tag": "div", "role": "button", "text": "Save"},
+    ]
+    page = prune(parse_snapshot(raw), PruneIntent("fill", "search"), settings)
+    for leaked in ("typed query", "typed 42", "Atlantis"):
+        assert leaked not in page.text
+    assert 'text="Save"' in page.text
+    assert 'role="searchbox"' in page.text
+    assert 'role="combobox"' in page.text
+
+
+TOKEN_PAGE = """
+<form>
+  <div role="searchbox" aria-label="Find">TypedQuerySecret</div>
+  <div role="spinbutton" aria-label="Qty">SpinValue77</div>
+  <div role="presentation button" id="tok">Pay now</div>
+  <button><span role="combobox">InsideButtonChoice</span> Go</button>
+  <fieldset><legend>Details <span role="textbox">LegendTyped</span></legend>
+    <input aria-label="Inner"></fieldset>
+</form>
+"""
+
+
+async def test_extractor_matches_role_tokens_and_strips_widget_text(settings: Settings) -> None:
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch()
+        try:
+            page = await browser.new_page()
+            await page.set_content(TOKEN_PAGE)
+            raw = await page.evaluate(EXTRACT_SCRIPT, MAX_ELEMENTS_PER_FRAME)
+        finally:
+            await browser.close()
+    pruned = prune(parse_snapshot(raw["elements"]), PruneIntent("click", "pay"), settings)
+    for leaked in ("TypedQuerySecret", "SpinValue77", "InsideButtonChoice", "LegendTyped"):
+        assert leaked not in pruned.text
+    assert 'role="searchbox"' in pruned.text
+    assert 'role="spinbutton"' in pruned.text
+    assert 'role="button"' in pruned.text
+    assert 'text="Pay now"' in pruned.text
+
+
+MAIN_URL = "http://main.test/"
+SAME_HOST_FRAME = "http://main.test/inner"
+OTHER_HOST_FRAME = "http://other.test/inner"
+
+
+async def _framed_page(browser: Browser) -> Page:
+    page = await browser.new_page()
+    html = {
+        MAIN_URL: f'<button>Main</button><iframe src="{SAME_HOST_FRAME}" width=200 height=100>'
+        f'</iframe><iframe src="{OTHER_HOST_FRAME}" width=200 height=100></iframe>',
+        SAME_HOST_FRAME: "<button>Same host</button>",
+        OTHER_HOST_FRAME: "<button>Other host</button>",
+    }
+
+    async def serve(route: Route) -> None:
+        await route.fulfill(content_type="text/html", body=html[route.request.url])
+
+    await page.route("**/*", serve)
+    await page.goto(MAIN_URL)
+    await page.wait_for_load_state("load")
+    return page
+
+
+async def test_cross_origin_frames_are_skipped_unless_named(settings: Settings) -> None:
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch()
+        try:
+            page = await _framed_page(browser)
+            whole = await collect_snapshot(page)
+            other = next(f for f in page.frames if f.url == OTHER_HOST_FRAME)
+            named = await collect_snapshot(page, only=other)
+        finally:
+            await browser.close()
+    texts = {item.text for item in whole}
+    assert {"Main", "Same host"} <= texts
+    assert "Other host" not in texts
+    assert [item.text for item in named] == ["Other host"]

@@ -1,0 +1,1 @@
+# CLOUDFLARE_PROXY=false (default): Caddy gets its certificates from Let's Encrypt on its own.

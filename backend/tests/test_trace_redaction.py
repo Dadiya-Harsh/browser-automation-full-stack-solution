@@ -1,5 +1,7 @@
 """Playwright traces hold typed values and form bodies, so secrets are masked first."""
 
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -103,6 +105,70 @@ def test_a_corrupt_zip_raises_and_keeps_no_temp_file(tmp_path: Path) -> None:
         artifacts.redact_trace(trace, {SECRET})
 
     assert [p.name for p in tmp_path.iterdir()] == ["trace.zip"]
+
+
+FERNET_LIKE = "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM="
+TOKEN_LIKE = "af_ext_4f9c2b7a1d"
+
+
+def _embedded_encodings(secret: str, before: bytes, after: bytes) -> list[bytes]:
+    raw = before + secret.encode() + after
+    return [
+        base64.b64encode(raw),
+        base64.b64encode(raw).rstrip(b"="),
+        base64.urlsafe_b64encode(raw),
+        base64.urlsafe_b64encode(raw).rstrip(b"="),
+    ]
+
+
+@pytest.mark.parametrize("secret", [SECRET, FERNET_LIKE, TOKEN_LIKE])
+def test_base64_and_hex_encoded_secrets_are_masked_at_any_offset(
+    tmp_path: Path, secret: str
+) -> None:
+    trace = tmp_path / "trace.zip"
+    leaks: list[bytes] = []
+    with zipfile.ZipFile(trace, "w") as archive:
+        for before in range(4):
+            for after in range(4):
+                for index, encoded in enumerate(
+                    _embedded_encodings(secret, b"u" * before, b"x" * after)
+                ):
+                    leaks.append(encoded)
+                    archive.writestr(f"resources/{before}{after}{index}.txt", b"hdr " + encoded)
+        archive.writestr(
+            "trace.network",
+            b"Authorization: Basic " + base64.b64encode(b"admin:" + secret.encode()),
+        )
+        archive.writestr("hex.txt", binascii.hexlify(secret.encode()))
+
+    artifacts.redact_trace(trace, {secret})
+
+    entries = _entries(trace)
+    core = base64.b64encode(secret.encode()).decode().rstrip("=")
+    for name, data in entries.items():
+        assert core.encode()[: len(core) - 2] not in data, name
+    for name, data in entries.items():
+        if name.startswith("resources/"):
+            before, after = int(name[10]), int(name[11])
+            plain = secret.encode()
+            # The secret's own characters can never survive in any encoding of the payload.
+            assert plain not in data
+            assert MASK.encode() in data, f"{name} (before={before}, after={after}) not masked"
+    assert binascii.hexlify(secret.encode()) not in entries["hex.txt"]
+    assert b"YWRtaW46" in entries["trace.network"]  # "admin:" prefix is kept, secret part is not
+    assert MASK.encode() in entries["trace.network"]
+
+
+def test_short_secrets_get_no_encoded_forms_that_would_corrupt_other_entries(
+    tmp_path: Path,
+) -> None:
+    trace = tmp_path / "trace.zip"
+    # Too short to be told apart from unrelated bytes, so only the raw spelling is masked.
+    frame = bytes([0xFF, 0xD8]) + b"YWJj 616263" + bytes([0xFF, 0xD9])
+    with zipfile.ZipFile(trace, "w") as archive:
+        archive.writestr("screencast/frame.jpeg", frame)
+    artifacts.redact_trace(trace, {"abc"})
+    assert _entries(trace)["screencast/frame.jpeg"] == frame
 
 
 @pytest.fixture

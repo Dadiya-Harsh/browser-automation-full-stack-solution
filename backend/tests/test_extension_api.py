@@ -497,7 +497,10 @@ async def test_map_with_document_source_checks_scope_and_offers_file(
         extracted_data={"email": {"value": "anita@example.com", "confidence": "high"}},
     )
     no_doc_scope, _ = await _make_token(session, user, scopes=["profiles:read"])
-    docs_only_token, _ = await _make_token(session, user, scopes=["documents:read"])
+    docs_only_token, _ = await _make_token(
+        session, user, scopes=["documents:read", "mappings:write"]
+    )
+    read_only_token, _ = await _make_token(session, user, scopes=["documents:read"])
     full_token, _ = await _make_token(session, user)
 
     forbidden = await anonymous.post(
@@ -511,7 +514,19 @@ async def test_map_with_document_source_checks_scope_and_offers_file(
     )
     assert _error_code(forbidden, 403) == "forbidden"
 
-    # documents:read-only token works with document_id, and is rejected for profile_id
+    # A token without mappings:write cannot map: the call stores a mapping row.
+    no_write = await anonymous.post(
+        "/api/extension/map",
+        json={
+            "document_id": str(doc.id),
+            "page": {"url": "http://mock-portal/apply"},
+            "fields": [{"field_id": "af-1", "type": "email", "name": "email"}],
+        },
+        headers=_bearer(read_only_token),
+    )
+    assert _error_code(no_write, 403) == "forbidden"
+
+    # documents:read + mappings:write works with document_id, and is rejected for profile_id
     doc_only_ok = await anonymous.post(
         "/api/extension/map",
         json={
@@ -872,3 +887,34 @@ async def test_password_like_text_fields_are_never_mapped_or_kept(
     row = await session.get(ExtensionMapping, uuid.UUID(mapped.json()["mapping_id"]))
     assert row is not None
     assert "hunter2" not in json.dumps(row.results)
+
+
+async def test_map_refuses_an_oversized_body_before_parsing_it(
+    anonymous: httpx.AsyncClient, session: AsyncSession, user: User
+) -> None:
+    token, _ = await _make_token(session, user)
+    body = json.dumps(
+        {
+            "profile_id": str(uuid.uuid4()),
+            "page": {"url": "http://mock-portal/apply", "title": "x" * (3 * 1024 * 1024)},
+            "fields": [],
+        }
+    )
+
+    declared = await anonymous.post(
+        "/api/extension/map",
+        content=body,
+        headers={**_bearer(token), "content-type": "application/json"},
+    )
+    assert _error_code(declared, 413) == "file_too_large"
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for start in range(0, len(body), 65536):
+            yield body[start : start + 65536].encode()
+
+    streamed = await anonymous.post(
+        "/api/extension/map",
+        content=chunks(),
+        headers={**_bearer(token), "content-type": "application/json"},
+    )
+    assert _error_code(streamed, 413) == "file_too_large"

@@ -1,0 +1,100 @@
+# Production override for a single Linux server (see docs/deploy-ec2.md). Use it as:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Caddy terminates HTTPS on 80/443; every other service stays on the internal network.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Applied to backend and worker. Both read Settings, so both get the same public-deploy values.
+x-prod-env: &prod-env
+  COOKIE_SECURE: "true"
+  DASHBOARD_ORIGIN: https://${DOMAIN:?set DOMAIN in .env (the public host name, no scheme)}
+  SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?set your own strong SEED_USER_PASSWORD in .env}
+
+# Pinned so the frontend (nginx) and caddy have fixed addresses to trust in the settings below.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          # Docker hands out addresses from the lower half; caddy and frontend sit at fixed ones above.
+          ip_range: 172.30.0.0/25
+
+services:
+  caddy:
+    # Official image, pinned (2.11.9 is the newest stable tag when this file was written).
+    image: caddy:2.11.9
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env (the public host name, no scheme)}
+      # Empty is not allowed in a Caddy site address, so an unset value becomes `localhost:8081`:
+      # a local-CA certificate (no Let's Encrypt request) on a port that is not published.
+      PORTAL_DOMAIN: ${PORTAL_DOMAIN:-localhost:8081}
+      # true = behind Cloudflare's orange cloud (see docs/deploy-ec2.md); false = direct, Let's Encrypt.
+      CLOUDFLARE_PROXY: ${CLOUDFLARE_PROXY:-false}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env (Let's Encrypt expiry notices)}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy:/etc/caddy/modes:ro
+      # Cloudflare Origin CA certificate and key (origin.pem, origin.key); empty unless proxy mode is on.
+      - ./deploy/certs:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      default:
+        ipv4_address: 172.30.0.250
+    depends_on:
+      - frontend
+      - mock-portal
+    logging: *logging
+
+  backend:
+    environment:
+      <<: *prod-env
+    # Same start-up as the base file, but trust X-Forwarded-For only from the frontend's address.
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${BACKEND_PORT:?set BACKEND_PORT in .env} --forwarded-allow-ips "172.30.0.251"
+    logging: *logging
+
+  worker:
+    environment:
+      <<: *prod-env
+    # An 8 GB host also runs Postgres, the backend and Caddy; cap Chromium's container so a
+    # runaway page cannot starve them. Two headed runs need about 2 GB (see docs/deploy-ec2.md).
+    mem_limit: 5g
+    shm_size: 1gb
+    logging: *logging
+
+  postgres:
+    logging: *logging
+
+  frontend:
+    # Not published: only Caddy reaches it.
+    ports: !reset []
+    volumes:
+      - ./deploy/nginx-realip.conf:/etc/nginx/conf.d/00-realip.conf:ro
+    networks:
+      default:
+        ipv4_address: 172.30.0.251
+    logging: *logging
+
+  mock-portal:
+    ports: !reset []
+    logging: *logging
+
+  juice-shop:
+    # Keeps the base file's loopback-only publish (127.0.0.1:3000), so it is reachable from the
+    # internet never, and from your laptop only through an SSH tunnel (docs/deploy-ec2.md).
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

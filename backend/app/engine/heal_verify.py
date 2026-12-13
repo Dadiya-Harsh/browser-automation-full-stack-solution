@@ -16,7 +16,13 @@ from playwright.async_api import ElementHandle, FrameLocator, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
 from app.engine.modals import DIALOG_SELECTOR, commits_offer
-from app.engine.pruner import BUTTON_INPUT_TYPES, TEXT_INPUT_BLOCKED_TYPES, SnapshotElement
+from app.engine.pruner import (
+    BUTTON_INPUT_TYPES,
+    TEXT_ENTRY_ROLES,
+    TEXT_INPUT_BLOCKED_TYPES,
+    SnapshotElement,
+    primary_role,
+)
 from app.engine.step_types import FormAnchor, ResolvedStep
 from app.models.enums import StepAction
 
@@ -193,7 +199,7 @@ def candidate_selectors(element: SnapshotElement) -> list[str]:
 
 async def _live(locator: Locator, timeout_ms: int) -> LiveElement:
     raw = await locator.evaluate(ELEMENT_INFO_SCRIPT, DIALOG_SELECTOR, timeout=timeout_ms)
-    return LiveElement(**raw)
+    return LiveElement(**{**raw, "role": primary_role(raw["role"])})
 
 
 def _same_element(element: SnapshotElement, live: LiveElement) -> bool:
@@ -233,7 +239,7 @@ async def find_selector(
 
 
 def _is_text_entry(live: LiveElement) -> bool:
-    if live.tag == "textarea" or live.editable or live.role == "textbox":
+    if live.tag == "textarea" or live.editable or live.role in TEXT_ENTRY_ROLES:
         return True
     return live.tag == "input" and live.type not in TEXT_INPUT_BLOCKED_TYPES
 
@@ -477,7 +483,7 @@ def _dialog_selector(info: dict[str, object]) -> str:
         return f"[data-testid={_quoted(test_id)}]"
     if _usable(dialog_id) and not UNSTABLE_ID.search(dialog_id):
         return f"#{dialog_id}" if SAFE_IDENT.match(dialog_id) else f"[id={_quoted(dialog_id)}]"
-    role = str(info["role"])
+    role = primary_role(info["role"])
     if role in ARIA_ROLES:
         label = str(info["aria_label"])
         extra = f"[aria-label={_quoted(label)}]" if _usable(label) else ""

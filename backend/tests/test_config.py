@@ -46,3 +46,30 @@ def test_settings_fail_when_a_database_variable_is_missing(
 
     with pytest.raises(ValueError, match="db_host"):
         load_settings()
+
+
+@pytest.mark.usefixtures("db_env")
+@pytest.mark.parametrize("password", ["", "change-me-demo-password"])
+def test_public_deploy_refuses_a_missing_or_placeholder_seed_password(
+    monkeypatch: pytest.MonkeyPatch, password: str
+) -> None:
+    monkeypatch.setenv("COOKIE_SECURE", "true")
+    monkeypatch.setenv("SEED_DEMO_USER", "true")
+    monkeypatch.setenv("SEED_USER_PASSWORD", password)
+
+    with pytest.raises(ValueError, match="SEED_USER_PASSWORD"):
+        load_settings()
+
+
+@pytest.mark.usefixtures("db_env")
+def test_public_deploy_accepts_its_own_seed_password_and_local_dev_keeps_the_placeholder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    monkeypatch.setenv("SEED_DEMO_USER", "true")
+    monkeypatch.setenv("SEED_USER_PASSWORD", "change-me-demo-password")
+    assert load_settings().cookie_secure is False  # local dev: allowed
+
+    monkeypatch.setenv("COOKIE_SECURE", "true")
+    monkeypatch.setenv("SEED_USER_PASSWORD", "a-long-unique-passphrase")
+    assert load_settings().seed_demo_user is True

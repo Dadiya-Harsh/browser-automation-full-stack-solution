@@ -10,6 +10,7 @@ AI-assisted browser automation with self-healing selectors, a React dashboard, a
 - `docs/requirements.md`: what the project requires. Check new work against it.
 - `docs/API.md`: every endpoint must match it. Ask before changing it.
 - `docs/build-plan.md`: phases and features. Tick features off when merged.
+- `ARCHITECTURE.md`: how the system works (pruning, healing, extension filling, security model, trade-offs). Keep it in step with the code.
 - `docs/architecture-plan.md`: design decisions (`docs/API.md` and `build-plan.md` win if they disagree).
 - `docs/design/tokens.md` and `docs/design/README.md`: UI tokens and the screen PNGs each feature builds against. UI work must follow them.
 Read these only when the task needs them.
@@ -22,9 +23,10 @@ Read these only when the task needs them.
 | `worker` | Playwright (async Python), Chromium, Xvfb, noVNC | Runs workflows; same image as backend, different command |
 | `postgres` | PostgreSQL 16 | Main store and job queue (`SKIP LOCKED`, no broker) |
 | `mock-portal` | Vite SPA | Test site with v1 and v2 layouts for the healing demo |
+| `juice-shop` | Pinned OWASP Juice Shop image | Local target of the seeded `Juice Shop feedback` workflow |
 | `extension` | Chrome MV3, TypeScript, Vite | Maps form fields to profiles via the backend, fills after user review |
 
-Backend layout: `app/api` routers · `app/schemas` Pydantic · `app/models` SQLAlchemy · `app/services` llm, crypto, credentials, profiles, documents, extraction, workflows, runs, heals, storage, seed_demo · `app/engine` worker, queue, scheduler, browser, runner, steps, step_types, actions, modals, templates, artifacts, pruner, guards, healer, heal_prompt, heal_verify, takeover, display; `app/services` also live_ticket, takeover.
+Backend layout: `app/api` routers (auth, credentials, documents, profiles, workflows, runs, heals, tokens, extension, mappings, settings, health, internal) · `app/schemas` Pydantic · `app/models` SQLAlchemy · `app/services` llm, crypto, credentials, profiles, documents, extraction, storage, workflows, runs, heals, settings (editable run limits), tokens, extension_* and field_matcher (extension mapping), mappings, live_ticket, takeover, seed_demo, seed_sandbox · `app/engine` worker, queue, scheduler, browser, runner, steps, step_types, actions, modals, templates, artifacts, pruner, guards, healer, heal_prompt, heal_verify, takeover, display.
 
 ## Commands
 

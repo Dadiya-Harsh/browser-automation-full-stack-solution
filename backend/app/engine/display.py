@@ -2,11 +2,13 @@
 
 One x11vnc is read-write and one is `-viewonly`, so a view-only ticket cannot type even if the
 client is modified: nginx picks which noVNC to reach (see `services/takeover.py`). x11vnc listens
-on localhost only; the noVNC ports are reachable on the Docker network but never published.
+on localhost only; the noVNC ports are reachable on the Docker network but never published, and
+each websockify re-checks the live ticket with the backend on every connection (`vnc_token`).
 """
 
 import asyncio
 import logging
+import socket
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -14,6 +16,7 @@ from pathlib import Path
 from typing import Protocol
 
 from app.config import Settings
+from app.engine import vnc_token
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +24,12 @@ VNC_PORT = 5900
 VNC_VIEW_PORT = 5901
 COLOR_DEPTH = 24
 NOVNC_WEB_ROOT = "/usr/share/novnc"
+# websockify is a system package, so it is started by the system Python through this launcher.
+SYSTEM_PYTHON = "/usr/bin/python3"
+WEBSOCKIFY_LAUNCHER = Path(__file__).with_name("vnc_websockify.py")
+TOKEN_PLUGIN = "vnc_token.LiveTicketPlugin"
+# Positions in the start order below; the read-write x11vnc is the one restarted after a takeover.
+READ_WRITE_VNC_INDEX = 1
 X_TMP_DIR = Path("/tmp")  # noqa: S108 - where X servers keep their lock files and sockets
 DISPLAY_READY_TIMEOUT_SECONDS = 10.0
 DISPLAY_POLL_SECONDS = 0.1
@@ -80,8 +89,39 @@ def x11vnc_command(settings: Settings, *, port: int, view_only: bool) -> list[st
     return [*command, "-viewonly"] if view_only else command
 
 
-def websockify_command(*, listen_port: int, vnc_port: int) -> list[str]:
-    return ["websockify", "--web", NOVNC_WEB_ROOT, str(listen_port), f"127.0.0.1:{vnc_port}"]
+def container_address() -> str:
+    """The worker's address on the Docker network, where nginx reaches noVNC.
+
+    websockify listens here and not on the loopback, so the worker's own Chromium (which opens
+    pages from the web) has no loopback port to reach; the PAC in `browser.py` blocks this one.
+    """
+    address = socket.gethostbyname(socket.gethostname())
+    if address.startswith("127."):
+        raise RuntimeError(f"the container address resolved to loopback ({address})")
+    return address
+
+
+def websockify_command(
+    settings: Settings, *, listen_host: str, listen_port: int, vnc_port: int, mode: str
+) -> list[str]:
+    """websockify checks the live ticket itself on every connection (see `vnc_token`)."""
+    source = vnc_token.format_source(settings.novnc_auth_url, mode, listen_port, vnc_port)
+    return [
+        SYSTEM_PYTHON,
+        str(WEBSOCKIFY_LAUNCHER),
+        "--web",
+        NOVNC_WEB_ROOT,
+        "--token-plugin",
+        TOKEN_PLUGIN,
+        "--token-source",
+        source,
+        f"{listen_host}:{listen_port}",
+    ]
+
+
+def process_name(command: Sequence[str]) -> str:
+    """A short name for logs: the program, or the launcher script for a Python-run one."""
+    return Path(command[1]).stem if command[0] == SYSTEM_PYTHON else command[0]
 
 
 def display_is_ready(display: str, root: Path = X_TMP_DIR) -> bool:
@@ -102,9 +142,15 @@ class DisplayGate:
     display process dies the gate is marked failed and nobody can acquire it any more.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, close_read_write: Callable[[], Awaitable[None]] | None = None) -> None:
         self._lock = asyncio.Lock()
         self.failure: str | None = None
+        self._close_read_write = close_read_write
+
+    async def close_read_write(self) -> None:
+        """Cut every read-write live-view connection (a takeover just ended)."""
+        if self._close_read_write is not None:
+            await self._close_read_write()
 
     def mark_failed(self, reason: str) -> None:
         self.failure = reason
@@ -148,6 +194,9 @@ class DisplayLease:
         self.held = reason is None
         return reason
 
+    async def close_read_write(self) -> None:
+        await self._gate.close_read_write()
+
     def release(self) -> None:
         if self.held:
             self.held = False
@@ -164,21 +213,37 @@ class DisplayManager:
         *,
         is_ready: Callable[[str], bool] = display_is_ready,
         x_dir: Path = X_TMP_DIR,
+        listen_host: Callable[[], str] = container_address,
     ) -> None:
         self._settings = settings
         self._runner = runner or SubprocessRunner()
         self._is_ready = is_ready
         self._x_dir = x_dir
+        self._listen_host = listen_host
         self._processes: list[ManagedProcess] = []
         self._names: list[str] = []
+        self._restarting: set[int] = set()
 
     def _commands(self) -> list[list[str]]:
         s = self._settings
+        host = self._listen_host()
         return [
             x11vnc_command(s, port=VNC_PORT, view_only=False),
             x11vnc_command(s, port=VNC_VIEW_PORT, view_only=True),
-            websockify_command(listen_port=s.novnc_port, vnc_port=VNC_PORT),
-            websockify_command(listen_port=s.novnc_view_port, vnc_port=VNC_VIEW_PORT),
+            websockify_command(
+                s,
+                listen_host=host,
+                listen_port=s.novnc_port,
+                vnc_port=VNC_PORT,
+                mode=vnc_token.MODE_READ_WRITE,
+            ),
+            websockify_command(
+                s,
+                listen_host=host,
+                listen_port=s.novnc_view_port,
+                vnc_port=VNC_VIEW_PORT,
+                mode=vnc_token.MODE_VIEW_ONLY,
+            ),
         ]
 
     def _remove_stale_files(self) -> None:
@@ -196,7 +261,7 @@ class DisplayManager:
 
     async def _spawn(self, command: list[str]) -> None:
         self._processes.append(await self._runner.spawn(command))
-        self._names.append(command[0])
+        self._names.append(process_name(command))
 
     async def start(self) -> None:
         self._remove_stale_files()
@@ -215,12 +280,29 @@ class DisplayManager:
             self._names.pop()
             await _terminate(self._processes.pop())
 
+    async def restart_read_write(self) -> None:
+        """Drop every read-write VNC client by restarting the read-write x11vnc.
+
+        Called when a takeover ends: the websocket in front of it closes with the VNC connection,
+        so a client that kept its socket open cannot keep typing. A reconnect asks the backend
+        again and, with no takeover active, is sent to the view-only server.
+        """
+        index = READ_WRITE_VNC_INDEX
+        command = x11vnc_command(self._settings, port=VNC_PORT, view_only=False)
+        self._restarting.add(index)
+        try:
+            await _terminate(self._processes[index])
+            self._processes[index] = await self._runner.spawn(command)
+        finally:
+            self._restarting.discard(index)
+        logger.info("read-write display connections closed")
+
     def dead_processes(self) -> list[DeadProcess]:
         """Processes that exited while the display should be up (nothing here restarts them)."""
         return [
             DeadProcess(index, name, process.returncode)
             for index, (name, process) in enumerate(zip(self._names, self._processes, strict=True))
-            if process.returncode is not None
+            if process.returncode is not None and index not in self._restarting
         ]
 
 

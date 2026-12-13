@@ -40,6 +40,9 @@ class FakeRunner:
         return process
 
 
+LISTEN_HOST = "172.20.0.9"
+
+
 @pytest.fixture
 def settings() -> Settings:
     return get_settings().model_copy(
@@ -48,7 +51,9 @@ def settings() -> Settings:
 
 
 def _manager(settings: Settings, runner: FakeRunner, tmp_path: Path) -> DisplayManager:
-    return DisplayManager(settings, runner, is_ready=lambda _: True, x_dir=tmp_path)
+    return DisplayManager(
+        settings, runner, is_ready=lambda _: True, x_dir=tmp_path, listen_host=lambda: LISTEN_HOST
+    )
 
 
 async def test_start_runs_xvfb_then_two_vnc_servers_and_two_novnc_servers(
@@ -60,7 +65,12 @@ async def test_start_runs_xvfb_then_two_vnc_servers_and_two_novnc_servers(
 
     commands = [p.argv for p in runner.spawned]
     assert commands[0][:2] == ["Xvfb", ":99"]
-    assert [c[0] for c in commands[1:]] == ["x11vnc", "x11vnc", "websockify", "websockify"]
+    assert [display.process_name(c) for c in commands[1:]] == [
+        "x11vnc",
+        "x11vnc",
+        "vnc_websockify",
+        "vnc_websockify",
+    ]
     read_write, view_only = commands[1], commands[2]
     assert "-viewonly" not in read_write
     assert "-viewonly" in view_only
@@ -75,8 +85,79 @@ async def test_each_novnc_server_reaches_its_own_vnc_server(
     await _manager(settings, runner, tmp_path).start()
 
     rw_web, view_web = runner.spawned[3].argv, runner.spawned[4].argv
-    assert rw_web[-2:] == ["6080", f"127.0.0.1:{display.VNC_PORT}"]
-    assert view_web[-2:] == ["6081", f"127.0.0.1:{display.VNC_VIEW_PORT}"]
+    assert rw_web[-1] == f"{LISTEN_HOST}:6080"
+    assert view_web[-1] == f"{LISTEN_HOST}:6081"
+    assert rw_web[rw_web.index("--token-source") + 1].endswith(f"|rw|6080|{display.VNC_PORT}")
+    assert view_web[view_web.index("--token-source") + 1].endswith(
+        f"|view|6081|{display.VNC_VIEW_PORT}"
+    )
+
+
+async def test_every_novnc_server_checks_tickets_and_none_listens_on_loopback(
+    settings: Settings, tmp_path: Path
+) -> None:
+    runner = FakeRunner()
+
+    await _manager(settings, runner, tmp_path).start()
+
+    for web in (runner.spawned[3].argv, runner.spawned[4].argv):
+        assert web[web.index("--token-plugin") + 1] == display.TOKEN_PLUGIN
+        assert not web[-1].startswith("127.")
+        assert not web[-1].startswith("0.0.0.0")
+
+
+async def test_restart_read_write_replaces_only_the_read_write_x11vnc(
+    settings: Settings, tmp_path: Path
+) -> None:
+    runner = FakeRunner()
+    manager = _manager(settings, runner, tmp_path)
+    await manager.start()
+    old = runner.spawned[1]
+    started = len(runner.spawned)
+
+    await manager.restart_read_write()
+
+    assert old.returncode == 0
+    assert len(runner.spawned) == started + 1
+    fresh = runner.spawned[-1]
+    assert fresh.argv[:2] == ["x11vnc", "-display"]
+    assert str(display.VNC_PORT) in fresh.argv and "-viewonly" not in fresh.argv
+    assert all(p.returncode is None for p in runner.spawned if p is not old)
+    assert manager.dead_processes() == []
+
+
+async def test_a_read_write_restart_in_progress_is_not_reported_as_a_dead_process(
+    settings: Settings, tmp_path: Path
+) -> None:
+    runner = FakeRunner()
+    manager = _manager(settings, runner, tmp_path)
+    await manager.start()
+    seen: list[list[display.DeadProcess]] = []
+    original_spawn = runner.spawn
+
+    async def spying_spawn(argv: Sequence[str]) -> FakeProcess:
+        seen.append(manager.dead_processes())  # the old process is already terminated here
+        return await original_spawn(argv)
+
+    runner.spawn = spying_spawn  # type: ignore[method-assign]
+
+    await manager.restart_read_write()
+
+    assert seen == [[]]
+
+
+async def test_the_gate_closes_read_write_connections_through_its_callback() -> None:
+    calls: list[str] = []
+
+    async def close() -> None:
+        calls.append("closed")
+
+    lease = display.DisplayLease(display.DisplayGate(close))
+
+    await lease.close_read_write()
+    await display.DisplayLease(display.DisplayGate()).close_read_write()  # no callback: a no-op
+
+    assert calls == ["closed"]
 
 
 async def test_stop_terminates_in_reverse_order(settings: Settings, tmp_path: Path) -> None:
@@ -87,8 +168,8 @@ async def test_stop_terminates_in_reverse_order(settings: Settings, tmp_path: Pa
     await manager.stop()
 
     assert runner.log == [
-        "terminate websockify",
-        "terminate websockify",
+        f"terminate {display.SYSTEM_PYTHON}",
+        f"terminate {display.SYSTEM_PYTHON}",
         "terminate x11vnc",
         "terminate x11vnc",
         "terminate Xvfb",
@@ -97,9 +178,9 @@ async def test_stop_terminates_in_reverse_order(settings: Settings, tmp_path: Pa
 
 async def test_a_failed_start_stops_what_already_ran(settings: Settings, tmp_path: Path) -> None:
     runner = FakeRunner()
-    runner.fail_on = "websockify"
+    runner.fail_on = display.SYSTEM_PYTHON
 
-    with pytest.raises(OSError, match="websockify"):
+    with pytest.raises(OSError, match="python3"):
         await _manager(settings, runner, tmp_path).start()
 
     assert "terminate Xvfb" in runner.log

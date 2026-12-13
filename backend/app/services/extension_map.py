@@ -119,6 +119,9 @@ async def list_extension_documents(
 async def _is_document_authorized_for_extension(
     session: AsyncSession, user_id: uuid.UUID, document_id: uuid.UUID
 ) -> bool:
+    # The app is single-tenant: profiles and documents have no owner column, so any signed-in
+    # user's token may use any profile's files. The check narrows a download to documents that
+    # are part of a profile or were already mapped, not to a particular owner.
     doc_id_str = str(document_id)
     profile_rows = await session.scalars(
         select(Profile).where(

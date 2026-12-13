@@ -131,7 +131,9 @@ async def list_documents(
 @router.post("/map", response_model=MapResponse, status_code=status.HTTP_200_OK)
 async def map_fields(
     body: MapRequest,
-    auth: Annotated[ExtensionAuth, Depends(get_extension_token)],
+    # A map call stores a mapping row, so it needs the write scope as well as the source's read
+    # scope (checked in the service once the source is known).
+    auth: Annotated[ExtensionAuth, Depends(require_scope(tokens_service.SCOPE_MAPPINGS_WRITE))],
     session: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> MapResponse:

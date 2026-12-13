@@ -10,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings, get_settings
 from app.engine import guards, takeover
-from app.engine.display import DisplayGate
+from app.engine.display import DisplayGate, DisplayLease
 from app.engine.queue import CANCELLED_BY_USER, claim_next_run
-from app.engine.runner import RunOutcome
+from app.engine.runner import RunOutcome, _close_then_release
 from app.engine.steps import StepContext, StepResult
 from app.models import Run, RunStep, Workflow
 from app.models.enums import RunStatus, StepStatus
@@ -877,3 +877,52 @@ async def test_a_pause_still_paused_at_the_timeout_is_failed_in_the_database(
         RunStatus.FAILED,
         guards.REASON_TAKEOVER_TIMEOUT,
     )
+
+
+async def test_the_display_is_released_only_after_a_twice_cancelled_close_really_ends() -> None:
+    gate = DisplayGate()
+    lease = DisplayLease(gate)
+
+    async def never() -> str | None:
+        return None
+
+    await lease.acquire(never, POLL)
+    close_may_finish = asyncio.Event()
+
+    async def slow_close() -> str:
+        await close_may_finish.wait()
+        return "closed"
+
+    waiter = asyncio.create_task(_close_then_release(lease, slow_close()))
+    await asyncio.sleep(POLL)
+    waiter.cancel()  # the shielded close keeps going; a second cancel must not free the display
+    await asyncio.sleep(POLL)
+    assert waiter.cancelled() or not waiter.done()
+    waiter.cancel()
+    await asyncio.gather(waiter, return_exceptions=True)
+
+    assert gate.is_held()
+
+    close_may_finish.set()
+    await asyncio.sleep(POLL)
+
+    assert not gate.is_held()
+    assert not lease.held
+
+
+async def test_a_failing_close_still_releases_the_display() -> None:
+    gate = DisplayGate()
+    lease = DisplayLease(gate)
+
+    async def never() -> str | None:
+        return None
+
+    await lease.acquire(never, POLL)
+
+    async def broken_close() -> None:
+        raise PlaywrightError("context already gone")
+
+    with pytest.raises(PlaywrightError):
+        await _close_then_release(lease, broken_close())
+
+    assert not gate.is_held()

@@ -22,6 +22,7 @@ from app.api import (
     workflows,
 )
 from app.config import get_settings
+from app.core.body_limit import BodySizeLimitMiddleware
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.db import create_engine
@@ -34,6 +35,9 @@ from app.services.seed_sandbox import seed_sandbox_workflows
 logger = logging.getLogger(__name__)
 
 API_PREFIX = "/api"
+# A form scan is a few hundred KB at most; this stops a client buffering an unbounded body.
+MAP_BODY_LIMIT_BYTES = 2 * 1024 * 1024
+BODY_LIMITS = {("POST", f"{API_PREFIX}/extension/map"): MAP_BODY_LIMIT_BYTES}
 
 
 async def _seed_demo_user(app: FastAPI) -> None:
@@ -87,6 +91,7 @@ def create_app() -> FastAPI:
     app.state.login_limiter = create_login_limiter()
     app.state.connect_codes = ConnectCodeStore()
     register_error_handlers(app)
+    app.add_middleware(BodySizeLimitMiddleware, limits=BODY_LIMITS)
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(auth.router, prefix=API_PREFIX)
     app.include_router(credentials.router, prefix=API_PREFIX)

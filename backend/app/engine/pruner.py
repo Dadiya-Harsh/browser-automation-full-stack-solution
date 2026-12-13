@@ -30,7 +30,7 @@ FALLBACK_TAG = "element"
 # Tags whose visible text is user or profile data (typed values, option lists). Never sent on.
 NO_TEXT_TAGS = frozenset({"textarea", "select"})
 # Custom widgets (rich editors, styled dropdowns) hold the same data under a role, not a tag.
-NO_TEXT_ROLES = frozenset({"textbox", "combobox", "listbox", "option"})
+NO_TEXT_ROLES = frozenset({"textbox", "searchbox", "spinbutton", "combobox", "listbox", "option"})
 
 # Ranking weights. Intent overlap decides most; the type boost keeps a matching control ahead of
 # a label that merely shares a word.
@@ -41,7 +41,19 @@ WEIGHT_CONTEXT_OVERLAP = 1
 
 INTERACTIVE_TAGS = frozenset({"input", "select", "textarea", "button", "a"})
 INTERACTIVE_ROLES = frozenset(
-    {"button", "link", "checkbox", "radio", "combobox", "textbox", "tab", "option", "menuitem"}
+    {
+        "button",
+        "link",
+        "checkbox",
+        "radio",
+        "combobox",
+        "textbox",
+        "searchbox",
+        "spinbutton",
+        "tab",
+        "option",
+        "menuitem",
+    }
 )
 KEPT_TAGS = INTERACTIVE_TAGS | {"label", "legend", "h1", "h2", "h3", "h4"}
 TEXT_INPUT_BLOCKED_TYPES = frozenset(
@@ -53,6 +65,10 @@ WORD_PATTERN = re.compile(r"[a-z0-9]{2,}")
 CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 WHITESPACE = re.compile(r"\s+")
 CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+TEXT_ENTRY_ROLES = frozenset({"textbox", "searchbox", "spinbutton"})
+# `role` is a space separated token list; a browser uses the first token it supports.
+KNOWN_ROLES = INTERACTIVE_ROLES | NO_TEXT_ROLES
 
 ACTION_FILL = frozenset({"fill", "type", "input"})
 ACTION_SELECT = frozenset({"select", "select_option"})
@@ -150,6 +166,12 @@ def _flag(value: object, default: bool) -> bool:
     return value if isinstance(value, bool) else default
 
 
+def primary_role(value: object) -> str:
+    """The role the browser would apply: the first known token, else the first token."""
+    tokens = _clean(value).lower().split(" ")
+    return next((token for token in tokens if token in KNOWN_ROLES), tokens[0])
+
+
 def _holds_user_data(tag: str, role: str, editable: bool) -> bool:
     return editable or tag in NO_TEXT_TAGS or role in NO_TEXT_ROLES
 
@@ -161,7 +183,7 @@ def parse_snapshot(raw: Iterable[object]) -> list[SnapshotElement]:
         if not isinstance(item, Mapping):
             continue
         tag = _clean(item.get("tag")).lower()
-        role = _clean(item.get("role")).lower()
+        role = primary_role(item.get("role"))
         editable = _flag(item.get("editable"), False)
         elements.append(
             SnapshotElement(
@@ -208,7 +230,7 @@ def _own_words(element: SnapshotElement) -> set[str]:
 
 
 def _is_text_entry(element: SnapshotElement) -> bool:
-    if element.tag == "textarea" or element.role == "textbox":
+    if element.tag == "textarea" or element.role in TEXT_ENTRY_ROLES:
         return True
     return element.tag == "input" and element.type not in TEXT_INPUT_BLOCKED_TYPES
 
@@ -356,9 +378,10 @@ def _number_in_page_order(
 EXTRACT_SCRIPT = """
 (limit) => {
   const KEPT = 'input,select,textarea,button,a,label,legend,h1,h2,h3,h4,'
-    + '[role=button],[role=link],[role=checkbox],[role=radio],[role=combobox],'
-    + '[role=textbox],[role=tab],[role=menuitem],[role=option]';
-  const DIALOG = '[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open]';
+    + '[role~=button],[role~=link],[role~=checkbox],[role~=radio],[role~=combobox],'
+    + '[role~=textbox],[role~=searchbox],[role~=spinbutton],[role~=tab],[role~=menuitem],'
+    + '[role~=option]';
+  const DIALOG = '[role~=dialog],[role~=alertdialog],[aria-modal=true],dialog[open]';
   const clip = (value) => (value || '').replace(/\\s+/g, ' ').trim().slice(0, 200);
   const visible = (el) => {
     if (el.closest('[aria-hidden=true],[hidden]')) return false;
@@ -369,12 +392,13 @@ EXTRACT_SCRIPT = """
   };
   // Editable widgets hold user data: typed text, selected values, option lists.
   const DATA_WIDGETS = 'select,textarea,input,[contenteditable],'
-    + '[role=textbox],[role=combobox],[role=listbox],[role=option]';
+    + '[role~=textbox],[role~=searchbox],[role~=spinbutton],[role~=combobox],'
+    + '[role~=listbox],[role~=option]';
   const isDataWidget = (el) => el.isContentEditable || el.matches(DATA_WIDGETS);
   // A label that wraps a control would otherwise carry the control's content in its text.
   const labelText = (node) => {
     const copy = node.cloneNode(true);
-    copy.querySelectorAll(DATA_WIDGETS).forEach((child) => child.remove());
+    copy.querySelectorAll(DATA_WIDGETS + ',script,style').forEach((child) => child.remove());
     // A detached clone has no layout, so innerText is unreliable; textContent is enough here.
     return clip(copy.textContent);
   };
@@ -390,7 +414,7 @@ EXTRACT_SCRIPT = """
     const own = scope.getAttribute('aria-label');
     if (own) return clip(own);
     const title = scope.querySelector('legend,h1,h2,h3,h4');
-    return title ? clip(title.innerText) : '';
+    return title ? labelText(title) : '';
   };
   const pathOf = (el) => {
     const parts = [];
@@ -410,7 +434,9 @@ EXTRACT_SCRIPT = """
   const textOf = (el) => {
     if (el.matches('input[type=submit],input[type=button]')) return clip(el.value);
     if (isDataWidget(el)) return '';
-    return el.tagName === 'LABEL' ? labelText(el) : clip(el.innerText);
+    // Any element wrapping a widget (a label, a button holding a custom dropdown) is stripped too.
+    return el.tagName === 'LABEL' || el.querySelector(DATA_WIDGETS)
+      ? labelText(el) : clip(el.innerText);
   };
   const elements = nodes.slice(0, limit).map((el, ref) => ({
     ref,
@@ -462,18 +488,30 @@ def _unpack(raw: object, frame_index: int) -> list[object]:
     return list(raw["elements"])
 
 
+def _is_cross_origin(frame: Frame, page: Page) -> bool:
+    # about:blank and about:srcdoc frames inherit their parent's origin.
+    if frame.url.startswith("about:"):
+        return False
+    return _host(frame.url) != _host(page.main_frame.url)
+
+
 async def collect_snapshot(page: Page, only: Frame | None = None) -> list[SnapshotElement]:
-    """Read the main page and every rendered frame. A frame that detaches mid-read is skipped.
+    """Read the main page and its same-host frames. A frame that detaches mid-read is skipped.
 
     `only` limits the read to one frame (the step's own); `SnapshotElement.frame` is still the
     frame's position in `page.frames`, so it is only meaningful within this one snapshot.
+
+    Cross-origin frames (ads, embeds, third-party widgets) are excluded from a whole-page read:
+    their content is attacker-controllable and rarely what a step targets. A frame is read from
+    another host only when the caller names it through `only`, which the healer does when the
+    step's own `frame_selector` resolves to it.
     """
     collected: list[SnapshotElement] = []
     for frame_index, frame in enumerate(page.frames):
         if only is not None and frame is not only:
             continue
-        # Cross-origin frames are included on purpose. `frame` is the position in page.frames;
-        # a stable frame identity (frame_selector) is the healer's job, not decided here.
+        if only is None and frame is not page.main_frame and _is_cross_origin(frame, page):
+            continue
         if frame is not page.main_frame and not await _frame_is_rendered(frame, frame_index):
             continue
         try:

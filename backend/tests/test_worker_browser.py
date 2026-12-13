@@ -6,8 +6,16 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
-from app.engine.browser import BrowserPool, load_storage_state, write_storage_state
+from app.config import get_settings
+from app.engine.browser import (
+    BrowserPool,
+    blocked_port_pac,
+    load_storage_state,
+    write_storage_state,
+)
+from app.engine.display import container_address
 
 pytestmark = pytest.mark.browser
 
@@ -71,3 +79,39 @@ async def test_saved_storage_state_restores_the_session_in_a_new_context(
             await restored.close()
 
     assert state_file.stat().st_mode & 0o077 == 0
+
+
+async def test_chromium_cannot_reach_the_live_view_ports_but_reaches_other_ports() -> None:
+    # The loopback is never proxied, so the check uses the container's own address, which is where
+    # websockify listens in the worker.
+    address = container_address()
+    blocked, other = _serve_on_all_interfaces(), _serve_on_all_interfaces()
+    settings = get_settings().model_copy(update={"novnc_port": blocked.server_port})
+    try:
+        async with BrowserPool(settings=settings) as pool:
+            context = await pool.new_context()
+            try:
+                page = await context.new_page()
+                reached = await page.goto(f"http://{address}:{other.server_port}/")
+                assert reached is not None and reached.ok
+                with pytest.raises(PlaywrightError):
+                    await page.goto(f"http://{address}:{blocked.server_port}/")
+            finally:
+                await context.close()
+    finally:
+        for server in (blocked, other):
+            server.shutdown()
+            server.server_close()
+
+
+def _serve_on_all_interfaces() -> HTTPServer:
+    server = HTTPServer(("0.0.0.0", 0), _Handler)  # noqa: S104 - reached through the container address
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_the_pac_names_every_blocked_port() -> None:
+    pac = blocked_port_pac([6080, 6081, 5900])
+
+    assert 'port == "6080" || port == "6081" || port == "5900"' in pac
+    assert pac.endswith('return "DIRECT"; }')

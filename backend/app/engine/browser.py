@@ -4,6 +4,7 @@ Contexts never share cookies or storage. Sessions persist only through a per-cre
 `storage_state` file, which is secret: its contents are never logged.
 """
 
+import base64
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ from typing import Any
 from playwright.async_api import Browser, BrowserContext, Playwright, async_playwright
 
 from app.config import Settings, get_settings
+from app.engine import display
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +26,37 @@ STORAGE_STATE_KEYS = ("cookies", "origins")
 PRIVATE_FILE_MODE = 0o600
 # Required inside Docker; the container is the sandbox boundary.
 CHROMIUM_ARGS = ["--no-sandbox"]
+# Chromium skips the proxy settings for loopback unless told otherwise; the PAC below needs to see
+# every request to block the live-view ports.
+PROXY_BYPASS_NOTHING = "--proxy-bypass-list=<-loopback>"
+PAC_MIME = "application/x-ns-proxy-autoconfig"
+# A proxy that refuses connections: a PAC verdict that fails the request without a direct fallback.
+DEAD_PROXY = "PROXY 127.0.0.1:1"
+
+
+def blocked_port_pac(ports: list[int]) -> str:
+    """A proxy auto-config script that sends requests to `ports` (on any host) nowhere."""
+    checks = " || ".join(f'port == "{port}"' for port in ports)
+    return (
+        "function FindProxyForURL(url, host) {"
+        r" var m = url.match(/^[a-z]+:\/\/[^\/?#]*:(\d+)(?:[\/?#]|$)/i);"
+        " var port = m ? m[1] : '';"
+        f' if ({checks}) return "{DEAD_PROXY}";'
+        ' return "DIRECT"; }'
+    )
+
+
+def chromium_args(settings: Settings) -> list[str]:
+    """Launch flags for every Chromium of this worker.
+
+    The browser opens pages from the web, so it must not be able to reach the noVNC servers or the
+    raw VNC servers that share its container (they accept input on the display it draws on).
+    """
+    pac = blocked_port_pac(
+        [settings.novnc_port, settings.novnc_view_port, display.VNC_PORT, display.VNC_VIEW_PORT]
+    )
+    pac_url = f"data:{PAC_MIME};base64,{base64.b64encode(pac.encode()).decode()}"
+    return [*CHROMIUM_ARGS, f"--proxy-pac-url={pac_url}", PROXY_BYPASS_NOTHING]
 
 
 def window_args(settings: Settings) -> list[str]:
@@ -97,7 +130,7 @@ class BrowserPool:
             env: dict[str, str | float | bool] = {**os.environ, "DISPLAY": settings.display}
             self._headed_browser_instance = await self._playwright.chromium.launch(
                 headless=False,
-                args=[*CHROMIUM_ARGS, *window_args(settings)],
+                args=[*chromium_args(settings), *window_args(settings)],
                 env=env,
             )
             logger.info("headed browser started", extra={"display": settings.display})
@@ -105,8 +138,9 @@ class BrowserPool:
 
     async def start(self) -> None:
         self._playwright = await async_playwright().start()
+        settings = self._settings or get_settings()
         self._browser = await self._playwright.chromium.launch(
-            headless=self._headless, args=CHROMIUM_ARGS
+            headless=self._headless, args=chromium_args(settings)
         )
         logger.info("browser started")
 

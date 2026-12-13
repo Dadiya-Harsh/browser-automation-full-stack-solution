@@ -1,0 +1,3 @@
+# Cloudflare Origin CA certificate, mounted from deploy/certs (never committed). Let's Encrypt
+# HTTP-01 is unreliable behind the proxy, so automatic HTTPS is not used in this mode.
+tls /certs/origin.pem /certs/origin.key

@@ -50,7 +50,7 @@ class Worker:
         self.stop = asyncio.Event()
         self._runs: set[asyncio.Task[object]] = set()
         self.display = display
-        self.display_gate = DisplayGate()
+        self.display_gate = DisplayGate(display.restart_read_write if display is not None else None)
         self._reported_dead: set[int] = set()
 
     def request_stop(self) -> None:

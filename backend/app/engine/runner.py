@@ -6,7 +6,7 @@ Step actions are plugged in through `StepExecutor` (see steps.py). The context i
 import asyncio
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -325,14 +325,18 @@ async def _hand_to_human(
         return takeover.Resolution(takeover.ResolutionKind.ENDED)
     loop = asyncio.get_running_loop()
     paused_at = loop.time()
-    resolution = await takeover.wait_for_resume(
-        factory,
-        run.id,
-        step.order,
-        guard=guards.TakeoverGuard.from_settings(settings),
-        poll_interval_seconds=settings.takeover_poll_interval_seconds,
-        should_stop=should_stop,
-    )
+    try:
+        resolution = await takeover.wait_for_resume(
+            factory,
+            run.id,
+            step.order,
+            guard=guards.TakeoverGuard.from_settings(settings),
+            poll_interval_seconds=settings.takeover_poll_interval_seconds,
+            should_stop=should_stop,
+        )
+    finally:
+        # However the wait ends, a read-write socket must not outlive the takeover.
+        await asyncio.shield(live.lease.close_read_write())
     state.guard.credit_pause(loop.time() - paused_at)
     return resolution
 
@@ -614,6 +618,18 @@ async def _open_browser(
     return _Browser(contexts, context, page, headed, lease)
 
 
+async def _close_then_release[T](lease: DisplayLease, finish: Coroutine[Any, Any, T]) -> T:
+    """Await `finish` shielded, and release the display only once it has really ended.
+
+    A second cancellation during the shielded close stops this await but not the task, so the
+    release runs in the task's done-callback: the next run never gets the display while the old
+    browser context is still closing.
+    """
+    task = asyncio.ensure_future(finish)
+    task.add_done_callback(lambda _: lease.release())
+    return await asyncio.shield(task)
+
+
 async def _settings_with_overrides(factory: SessionFactory, base: Settings) -> Settings:
     """A per-run copy of the settings with the limits saved from the dashboard applied."""
     async with factory() as session:
@@ -696,19 +712,19 @@ async def execute_run(
         outcome = RunOutcome(RunStatus.FAILED, _short(f"{type(exc).__name__}: {exc}"))
     finally:
         # Shielded so a cancellation still saves artifacts and closes the context.
-        try:
-            if live is not None:
-                outcome.trace = await asyncio.shield(
-                    _finish_context(
-                        live.context,
-                        trace_file=trace_file,
-                        state_file=state_file,
-                        save_state=outcome.status == RunStatus.SUCCESS,
-                        secrets=run_state.secrets,
-                    )
-                )
-        finally:
+        if live is None:
             lease.release()
+        else:
+            outcome.trace = await _close_then_release(
+                lease,
+                _finish_context(
+                    live.context,
+                    trace_file=trace_file,
+                    state_file=state_file,
+                    save_state=outcome.status == RunStatus.SUCCESS,
+                    secrets=run_state.secrets,
+                ),
+            )
     if saved_state is not None and _session_failed(outcome) and plan.credential:
         await asyncio.shield(_drop_session(factory, plan.credential, artifacts_dir))
     if outcome.status == RunStatus.SUCCESS and plan.credential and state_file:

@@ -12,6 +12,9 @@ x-backend-env: &backend-env
   JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
   JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  DASHBOARD_ORIGIN: ${DASHBOARD_ORIGIN:-}
+  CONNECT_EXCHANGE_ATTEMPT_LIMIT: ${CONNECT_EXCHANGE_ATTEMPT_LIMIT:-10}
+  CONNECT_EXCHANGE_WINDOW_SECONDS: ${CONNECT_EXCHANGE_WINDOW_SECONDS:-60}
   SEED_DEMO_USER: ${SEED_DEMO_USER:-false}
   SEED_USER_EMAIL: ${SEED_USER_EMAIL:-}
   SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
@@ -91,7 +94,9 @@ services:
     command:
       - sh
       - -c
-      - alembic upgrade head && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${BACKEND_PORT:?set BACKEND_PORT in .env}
+      # Only the frontend's nginx may set the client address (X-Forwarded-For); the default covers
+      # Docker's private ranges. It is not published to the host, so no other source reaches it.
+      - alembic upgrade head && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${BACKEND_PORT:?set BACKEND_PORT in .env} --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}"
     environment: *backend-env
     volumes:
       - ./backend:/app
@@ -120,6 +125,8 @@ services:
     environment:
       <<: *backend-env
       DISPLAY: ":99"
+      # websockify re-checks each live-view connection's ticket here (see engine/vnc_token.py).
+      NOVNC_AUTH_URL: http://backend:${BACKEND_PORT:?set BACKEND_PORT in .env}/api/internal/vnc-auth
     # Chromium needs more shared memory than Docker's 64 MB default.
     shm_size: 1gb
     init: true

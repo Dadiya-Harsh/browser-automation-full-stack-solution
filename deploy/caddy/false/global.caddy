@@ -1,0 +1,1 @@
+# CLOUDFLARE_PROXY=false (default): visitors reach Caddy directly; no proxy header is trusted.
