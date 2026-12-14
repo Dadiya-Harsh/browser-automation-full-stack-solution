@@ -10,6 +10,16 @@ AI-assisted browser automation with self-healing selectors, plus a Chrome extens
 - **Fills forms in your own Chrome.** The extension reads the form, maps each field to a saved profile, lets you review and edit every value, then fills it. It works with React, Angular and Vue inputs, dropdowns, date pickers and file uploads. It never clicks Submit for you.
 - **Keeps a full trail.** Every failed or healed step stores a screenshot, DOM snapshot, error, and the AI's before/after selector.
 
+## Demo
+
+[Watch the demo video (about 2 minutes, with voiceover)](./docs/media/autofill-agent-demo.mp4)
+
+| | |
+|---|---|
+| ![Run timeline with healed steps](./docs/media/run-timeline.png)<br>**Run timeline.** Each step shows passed, healed or failed. | ![Heal diff](./docs/media/heal-diff.png)<br>**Heal diff.** Old selector, new selector, the AI's reason, confidence and tokens. |
+| ![Pruned DOM](./docs/media/pruned-dom.png)<br>**Pruned DOM.** The model sees a short numbered list, not the page. | ![Heal history](./docs/media/heal-history.png)<br>**Heal history.** Every heal is recorded and can be rolled back. |
+| ![Mock portal admin](./docs/media/portal-admin.png)<br>**Mock portal.** Switch layouts and toggle popups to break selectors. | ![Extension review](./docs/media/extension-review.png)<br>**Extension.** Review and edit every value before it fills. Submit is never clicked. |
+
 ## Architecture
 
 ```
